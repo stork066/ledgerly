@@ -1,16 +1,16 @@
 import { Router } from 'express';
+import type { PrismaClient } from '../db.ts';
 import { notFound, unauthorized } from '../errors.ts';
-import type { UserStore } from '../users/userStore.ts';
+import { getProfile } from '../users/profile.ts';
 
-export function meRoutes(users: UserStore): Router {
+export function meRoutes(prisma: PrismaClient): Router {
   const router = Router();
 
   router.get('/', async (req, res) => {
     if (!req.user) throw unauthorized();
-    const profile = await users.getProfile(req.user.id);
+    const profile = await getProfile(prisma, req.user.id);
     if (!profile) throw notFound('User profile not found');
-    // Roles come from the token just verified, not from the database cache.
-    res.json({ ...profile, roles: req.user.roles });
+    res.json(profile);
   });
 
   return router;

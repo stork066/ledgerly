@@ -8,17 +8,13 @@ Ledgerly is an expense management portal: employees submit expense reports with 
 flowchart LR
   user([Employee / Manager / Finance / Admin])
 
-  subgraph entra[Microsoft Entra ID]
-    spaReg[App registration: Ledgerly Web]
-    apiReg[App registration: Ledgerly API<br/>scope + 4 app roles]
-  end
-
   subgraph azure[Azure resource group rg-ledgerly-prod, Central US]
     swa[Static Web Apps<br/>React SPA]
     api[Container Apps<br/>Node 24 + Express API]
     pg[(PostgreSQL Flexible Server<br/>B1ms)]
     blob[(Blob Storage<br/>private receipts container)]
     di[Document Intelligence<br/>prebuilt-receipt]
+    acs[Communication Services<br/>Email]
     kv[Key Vault]
     acr[Container Registry]
     appi[Application Insights<br/>+ Log Analytics]
@@ -28,18 +24,18 @@ flowchart LR
   n8n[n8n review agent<br/>rule check + LLM reasons]
   gh[GitHub Actions<br/>OIDC, no stored secrets]
 
-  user -->|1. sign in, MSAL + PKCE| entra
-  user -->|2. HTTPS| swa
-  swa -->|3. Bearer access token| api
-  api -->|validate JWT: signature, issuer, audience, scope, roles| entra
-  api --> pg
+  user -->|1. HTTPS| swa
+  swa -->|2. email + password, then Bearer session token| api
+  api -->|3. verification / reset code| acs
+  acs -.->|email| user
+  api -->|users, hashed sessions, reports| pg
   api -->|user-delegation SAS| blob
   user -.->|upload/view receipt with short-lived SAS| blob
   api --> di
   api -->|HMAC-signed webhook| n8n
   n8n -->|HMAC-signed callback| api
   api --- mi
-  mi -.->|RBAC| kv & blob & di & acr
+  mi -.->|RBAC| kv & blob & di & acr & acs
   api --> appi
   gh -->|push image| acr
   gh -->|new revision| api
@@ -48,22 +44,25 @@ flowchart LR
 
 ## Key decisions
 
-| Decision                                                                                     | Why                                                                                                                     | Tradeoff                                                                               |
-| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Roles come from the Entra token `roles` claim and are re-checked by the API on every request | The server never trusts the UI. Role changes take effect at the next token refresh.                                     | Role assignment is done in Entra (script or portal), not in our database.              |
-| `appRoleAssignmentRequired` on the API                                                       | A user with no Ledgerly role cannot even obtain a token.                                                                | Every new user needs one explicit role assignment.                                     |
-| SPA calls the API directly (CORS locked to the web origin)                                   | Static Web Apps Free cannot proxy to a backend; Standard costs more.                                                    | CSP and CORS must each name the other origin exactly (generated at build/deploy time). |
-| One user-assigned managed identity for the API                                               | No secret in code, env files or CI. Key Vault, Blob, Document Intelligence and the registry all authorize through RBAC. | Local development uses Azurite and a local Postgres instead of the cloud identity.     |
-| Postgres password stored only in Key Vault; Container Apps resolves it through the identity  | Simple and compatible with Prisma migrations.                                                                           | Passwordless (Entra) Postgres auth is the enterprise upgrade.                          |
-| Postgres public endpoint with "allow Azure services" firewall rule, TLS required             | Avoids VNet and private DNS cost and complexity for a single-environment demo.                                          | A private endpoint inside a VNet is the enterprise upgrade.                            |
-| Migrations run when the API container starts (`prisma migrate deploy`)                       | CI needs no database network access; Prisma's advisory lock makes concurrent starts safe.                               | A failing migration blocks the new revision (the old one keeps serving).               |
-| Routing rules live in the API, thresholds in the policy table                                | The AI output is treated as untrusted input: validated, clamped, never able to change roles or thresholds.              | n8n cannot route on its own; it only recommends.                                       |
-| Audit table is append-only by database trigger                                               | Tamper evidence does not depend on application code.                                                                    | Corrections are new events, never edits.                                               |
-| Storage account has shared keys disabled                                                     | Every SAS must be a short-lived user-delegation SAS issued through the API identity.                                    | Tools that need account keys will not work.                                            |
-| Money in integer cents                                                                       | No floating point rounding.                                                                                             | Formatting happens at the edge.                                                        |
+| Decision                                                                                    | Why                                                                                                                     | Tradeoff                                                                               |
+| ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Email + password sign-in with an emailed verification code, built into the API              | Works with any email address and depends on no external identity provider or directory setup.                           | We own password storage and account recovery.                                          |
+| Email is verified before the account exists (code first, then name and password)            | Nobody can pre-register another person's address with a password of their choosing.                                     | Sign-up is two screens instead of one.                                                 |
+| Argon2id password hashes; opaque 12-hour session tokens stored only as SHA-256 hashes       | A database leak yields no usable passwords or sessions. Sessions can be revoked instantly (sign-out, password reset).   | One indexed session lookup per request.                                                |
+| Roles live in the database and are read on every request                                    | The server never trusts the UI, and a role change applies immediately.                                                  | The first Admin is bootstrapped from configuration (`BOOTSTRAP_ADMIN_EMAIL`).          |
+| SPA calls the API directly (CORS locked to the web origin)                                  | Static Web Apps Free cannot proxy to a backend; Standard costs more.                                                    | CSP and CORS must each name the other origin exactly (generated at build/deploy time). |
+| One user-assigned managed identity for the API                                              | No secret in code, env files or CI. Key Vault, Blob, Document Intelligence and the registry all authorize through RBAC. | Local development uses Azurite and a local Postgres instead of the cloud identity.     |
+| Postgres password stored only in Key Vault; Container Apps resolves it through the identity | Simple and compatible with Prisma migrations.                                                                           | Passwordless (managed identity) Postgres auth is the enterprise upgrade.               |
+| Postgres public endpoint with "allow Azure services" firewall rule, TLS required            | Avoids VNet and private DNS cost and complexity for a single-environment demo.                                          | A private endpoint inside a VNet is the enterprise upgrade.                            |
+| Migrations run when the API container starts (`prisma migrate deploy`)                      | CI needs no database network access; Prisma's advisory lock makes concurrent starts safe.                               | A failing migration blocks the new revision (the old one keeps serving).               |
+| Routing rules live in the API, thresholds in the policy table                               | The AI output is treated as untrusted input: validated, clamped, never able to change roles or thresholds.              | n8n cannot route on its own; it only recommends.                                       |
+| Audit table is append-only by database trigger                                              | Tamper evidence does not depend on application code.                                                                    | Corrections are new events, never edits.                                               |
+| Storage account has shared keys disabled                                                    | Every SAS must be a short-lived user-delegation SAS issued through the API identity.                                    | Tools that need account keys will not work.                                            |
+| Money in integer cents                                                                      | No floating point rounding.                                                                                             | Formatting happens at the edge.                                                        |
 
 ### Deviations from the original stack
 
+- **Email + password instead of Microsoft single sign-on**: Microsoft SSO does not work for this Azure subscription, so it was removed and is permanently out of scope.
 - **Node 24 LTS instead of Node 20**: Node 20 reached end of life in April 2026 and the current test runner requires Node 22 or newer.
 - **Central US instead of the cheapest region (East US 2)**: this subscription is not allowed to create PostgreSQL Flexible Server in East US 2, West US 2, East US or South Central US. Central US is the only US region that offers both Static Web Apps and PostgreSQL here. It costs about $1.60 per month more.
 - **TypeScript 6.0 and Prisma 7.10 pinned**: the `latest` tags currently point at TypeScript 7 (not yet supported by typescript-eslint) and a Prisma 8 release candidate.
@@ -80,6 +79,7 @@ flowchart LR
 | Key Vault                            | Standard, a handful of operations                  | <$1                          |
 | Application Insights + Log Analytics | Under the 5 GB free allowance, capped at 1 GB/day  | $0                           |
 | Document Intelligence                | F0 (500 pages/month)                               | $0                           |
+| Communication Services Email         | Azure-managed domain, a few hundred emails         | <$1                          |
 | **Total**                            |                                                    | **~$35/month** (budget: $75) |
 
 Compute and registry rates come from the Azure Retail Prices API on 2026-12-06; the remaining rows are estimates. Setting `apiMinReplicas = 0` outside demo week removes most of the Container Apps cost.
@@ -99,6 +99,6 @@ Rule Check needs fields the generic line item does not have yet (city, engagemen
 ## Scaling to a real enterprise
 
 - Replace the direct n8n webhook with Service Bus (retries, dead-lettering, back-pressure).
-- Entra ID P1: group-based role assignment and Conditional Access instead of per-user roles.
+- Multi-factor authentication (authenticator app or passkeys) on top of passwords.
 - Private endpoints and VNet integration for Postgres, Storage and Key Vault; passwordless Postgres.
 - Zone-redundant Postgres with a read replica; multi-region with Front Door in front of the SPA and API.

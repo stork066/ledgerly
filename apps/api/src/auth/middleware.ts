@@ -1,16 +1,7 @@
 import type { RequestHandler } from 'express';
 import { hasAnyRole, type Role } from '@ledgerly/shared';
 import { forbidden, unauthorized } from '../errors.ts';
-import type { UserStore } from '../users/userStore.ts';
-import type { VerifyAccessToken } from './tokenVerifier.ts';
-
-export interface AuthUser {
-  id: string;
-  entraObjectId: string;
-  name: string;
-  email: string;
-  roles: Role[];
-}
+import type { AuthService, AuthUser } from './authService.ts';
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -19,25 +10,17 @@ declare module 'express-serve-static-core' {
   }
 }
 
-// Validates the Entra access token, then loads (or creates) the matching Ledgerly user.
-export function authenticate(verify: VerifyAccessToken, users: UserStore): RequestHandler {
+// Requires `Authorization: Bearer <session token>` and loads the user it belongs to.
+// Roles are read from the database on every request, so a role change applies immediately.
+export function authenticate(auth: AuthService): RequestHandler {
   return async (req, _res, next) => {
     const header = req.headers.authorization;
     if (!header?.startsWith('Bearer ')) throw unauthorized();
 
-    let identity;
-    try {
-      identity = await verify(header.slice('Bearer '.length));
-    } catch (err) {
-      req.log.warn({ reason: err instanceof Error ? err.message : 'unknown' }, 'token rejected');
-      throw unauthorized('Invalid or expired access token');
-    }
+    const user = await auth.authenticate(header.slice('Bearer '.length));
+    if (!user) throw unauthorized('Your session has expired. Please sign in again.');
 
-    if (identity.roles.length === 0) {
-      throw forbidden('No Ledgerly role is assigned to this account');
-    }
-
-    req.user = await users.syncFromIdentity(identity);
+    req.user = user;
     next();
   };
 }

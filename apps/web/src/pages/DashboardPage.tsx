@@ -55,7 +55,7 @@ export function DashboardPage() {
         <Card>
           <CardHeader>
             <CardTitle>Your account</CardTitle>
-            <CardDescription>From your Microsoft sign-in.</CardDescription>
+            <CardDescription>Your Ledgerly profile and roles.</CardDescription>
           </CardHeader>
           <CardContent>
             {isPending || !me ? (

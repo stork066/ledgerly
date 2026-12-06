@@ -1,24 +1,40 @@
 import 'dotenv/config';
 import { z } from 'zod';
+import { emailSchema } from '@ledgerly/shared';
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(8080),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  DATABASE_URL: z.string().min(1),
-  ENTRA_TENANT_ID: z.uuid(),
-  ENTRA_API_CLIENT_ID: z.uuid(),
-  WEB_ORIGINS: z
-    .string()
-    .min(1)
-    .transform((value) =>
-      value
-        .split(',')
-        .map((origin) => origin.trim())
-        .filter(Boolean),
-    ),
-  GIT_SHA: z.string().default('dev'),
-});
+// Treats an empty value (KEY= in a .env file) the same as an unset one.
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+    DATABASE_URL: z.string().min(1),
+    WEB_ORIGINS: z
+      .string()
+      .min(1)
+      .transform((value) =>
+        value
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      ),
+    // Azure Communication Services endpoint and sender for verification emails.
+    // When unset (local development) emails are written to the API log instead.
+    ACS_ENDPOINT: optional(z.url()),
+    EMAIL_SENDER_ADDRESS: optional(z.string().min(3)),
+    // The account that registers with this email becomes the first Admin.
+    BOOTSTRAP_ADMIN_EMAIL: optional(emailSchema),
+    GIT_SHA: z.string().default('dev'),
+  })
+  .refine(
+    (env) => env.NODE_ENV !== 'production' || (env.ACS_ENDPOINT && env.EMAIL_SENDER_ADDRESS),
+    { message: 'ACS_ENDPOINT and EMAIL_SENDER_ADDRESS are required in production' },
+  );
 
 const parsed = envSchema.safeParse(process.env);
 if (!parsed.success) {

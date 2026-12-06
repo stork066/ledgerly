@@ -3,23 +3,36 @@ import express, { type Express } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import type { Logger } from 'pino';
+import type { AuthService } from './auth/authService.ts';
 import { authenticate } from './auth/middleware.ts';
-import type { VerifyAccessToken } from './auth/tokenVerifier.ts';
+import type { PrismaClient } from './db.ts';
 import { HttpError, notFound } from './errors.ts';
 import { errorHandler } from './middleware/errorHandler.ts';
 import { requestContext } from './middleware/requestContext.ts';
+import { authRoutes } from './routes/auth.ts';
 import { healthRoutes } from './routes/health.ts';
 import { meRoutes } from './routes/me.ts';
-import type { UserStore } from './users/userStore.ts';
 
 export interface AppDeps {
   logger: Logger;
   version: string;
   // Browser origins allowed by CORS (the Static Web App, plus localhost in dev).
   webOrigins: string[];
-  verifyAccessToken: VerifyAccessToken;
-  users: UserStore;
+  prisma: PrismaClient;
+  auth: AuthService;
   checkDb: () => Promise<unknown>;
+}
+
+function limiter(limit: number, windowMs: number) {
+  return rateLimit({
+    windowMs,
+    limit,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: () => {
+      throw new HttpError(429, 'rate_limited', 'Too many requests. Please wait and try again.');
+    },
+  });
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -51,27 +64,20 @@ export function createApp(deps: AppDeps): Express {
       maxAge: 600,
     }),
   );
-  app.use(
-    '/api',
-    rateLimit({
-      windowMs: 60_000,
-      limit: 300,
-      standardHeaders: 'draft-8',
-      legacyHeaders: false,
-      handler: () => {
-        throw new HttpError(429, 'rate_limited', 'Too many requests, please slow down');
-      },
-    }),
-  );
+  app.use('/api', limiter(300, 60_000));
   app.use(express.json({ limit: '100kb' }));
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
 
-  // Everything under /api requires a valid Entra access token and at least one app role.
-  const auth = authenticate(deps.verifyAccessToken, deps.users);
-  app.use('/api/me', auth, meRoutes(deps.users));
+  const requireSession = authenticate(deps.auth);
+
+  // Sign-in endpoints are public, so they get a much tighter per-IP limit against guessing.
+  app.use('/api/auth', limiter(30, 15 * 60_000), authRoutes(deps.auth, requireSession));
+
+  // Everything else under /api requires a valid session.
+  app.use('/api/me', requireSession, meRoutes(deps.prisma));
 
   app.use(() => {
     throw notFound();

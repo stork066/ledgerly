@@ -13,14 +13,8 @@ param environmentName string
 @description('Azure region for all resources.')
 param location string = resourceGroup().location
 
-@description('Entra tenant that signs users in. May differ from the tenant that owns this subscription.')
-param entraTenantId string
-
-@description('Application (client) ID of the "Ledgerly API" app registration.')
-param entraApiClientId string
-
-@description('Application (client) ID of the "Ledgerly Web" app registration. Only echoed as an output for the web build.')
-param entraSpaClientId string
+@description('Whoever signs up with this email address becomes the first Admin. Empty disables the bootstrap.')
+param bootstrapAdminEmail string = ''
 
 @description('Full API image reference (registry/repo:tag). Leave empty on the very first deployment, before an image exists.')
 param apiImage string = ''
@@ -65,6 +59,7 @@ var roles = {
   keyVaultSecretsOfficer: 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
   storageBlobDataContributor: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
   cognitiveServicesUser: 'a97b65f3-24c7-4388-baec-2e87135dc908'
+  communicationEmailOwner: '09976791-48a7-449e-bb21-39d1a415f350'
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -305,7 +300,7 @@ resource documentIntelligence 'Microsoft.CognitiveServices/accounts@2024-10-01' 
   kind: 'FormRecognizer'
   sku: { name: documentIntelligenceSku }
   properties: {
-    // A custom subdomain is required for Entra (managed identity) authentication.
+    // A custom subdomain is required for managed identity authentication.
     customSubDomainName: 'di-${appName}-${environmentName}-${suffix}'
     disableLocalAuth: true
     publicNetworkAccess: 'Enabled'
@@ -321,6 +316,52 @@ resource apiCognitiveServicesUser 'Microsoft.Authorization/roleAssignments@2022-
     roleDefinitionId: subscriptionResourceId(
       'Microsoft.Authorization/roleDefinitions',
       roles.cognitiveServicesUser
+    )
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Email (verification and password-reset codes)
+// ---------------------------------------------------------------------------------------------
+
+resource emailService 'Microsoft.Communication/emailServices@2023-04-01' = {
+  name: 'email-${appName}-${environmentName}-${suffix}'
+  location: 'global'
+  tags: tags
+  properties: { dataLocation: 'United States' }
+
+  // Azure-managed sender domain (DoNotReply@<guid>.azurecomm.net): no DNS setup needed.
+  // A custom domain with SPF/DKIM is the upgrade for better inbox placement and higher limits.
+  resource managedDomain 'domains' = {
+    name: 'AzureManagedDomain'
+    location: 'global'
+    properties: {
+      domainManagement: 'AzureManaged'
+      userEngagementTracking: 'Disabled'
+    }
+  }
+}
+
+resource communication 'Microsoft.Communication/communicationServices@2023-04-01' = {
+  name: 'acs-${appName}-${environmentName}-${suffix}'
+  location: 'global'
+  tags: tags
+  properties: {
+    dataLocation: 'United States'
+    linkedDomains: [emailService::managedDomain.id]
+  }
+}
+
+// The API sends email with its managed identity; no connection string or access key is used.
+resource apiEmailSender 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(communication.id, apiIdentity.id, roles.communicationEmailOwner)
+  scope: communication
+  properties: {
+    principalId: apiIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId(
+      'Microsoft.Authorization/roleDefinitions',
+      roles.communicationEmailOwner
     )
   }
 }
@@ -396,9 +437,13 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = if (!empty(apiImage)) {
             { name: 'NODE_ENV', value: 'production' }
             { name: 'PORT', value: '8080' }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
-            { name: 'ENTRA_TENANT_ID', value: entraTenantId }
-            { name: 'ENTRA_API_CLIENT_ID', value: entraApiClientId }
             { name: 'WEB_ORIGINS', value: join(webOrigins, ',') }
+            { name: 'ACS_ENDPOINT', value: 'https://${communication.properties.hostName}' }
+            {
+              name: 'EMAIL_SENDER_ADDRESS'
+              value: 'DoNotReply@${emailService::managedDomain.properties.mailFromSenderDomain}'
+            }
+            { name: 'BOOTSTRAP_ADMIN_EMAIL', value: bootstrapAdminEmail }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsights.properties.ConnectionString }
             { name: 'OTEL_SERVICE_NAME', value: '${appName}-api' }
             // Tells the Azure SDK which managed identity to use.
@@ -419,7 +464,13 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = if (!empty(apiImage)) {
       }
     }
   }
-  dependsOn: [apiAcrPull, apiKeyVaultSecretsUser, postgres::database, postgres::allowAzureServices]
+  dependsOn: [
+    apiAcrPull
+    apiKeyVaultSecretsUser
+    apiEmailSender
+    postgres::database
+    postgres::allowAzureServices
+  ]
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -434,6 +485,4 @@ output registryName string = registry.name
 output registryLoginServer string = registry.properties.loginServer
 output keyVaultName string = keyVault.name
 output githubIdentityClientId string = empty(githubRepository) ? '' : githubIdentity!.properties.clientId
-output entraTenantId string = entraTenantId
-output entraApiClientId string = entraApiClientId
-output entraSpaClientId string = entraSpaClientId
+output emailSenderAddress string = 'DoNotReply@${emailService::managedDomain.properties.mailFromSenderDomain}'

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Provisions the infrastructure, builds and pushes the API image, and publishes the web app.
+# Provisions the infrastructure, builds the API image in Azure, and publishes the web app.
 #
 #   ./scripts/deploy.sh [prod|dev]
 #
-# Requires: `az login` with Owner on the subscription, Docker running, Node 22+. Safe to re-run.
+# Requires: `az login` with Owner on the subscription and Node 22+. Docker is not needed.
+# Safe to re-run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,7 +14,6 @@ LOCATION="${LOCATION:-centralus}"
 RG="rg-ledgerly-$ENV_NAME"
 DEPLOYMENT="ledgerly-$ENV_NAME"
 PARAMS="infra/main.$ENV_NAME.bicepparam"
-CONTAINER_APP="ca-ledgerly-api-$ENV_NAME"
 
 output() {
   az deployment group show -g "$RG" -n "$DEPLOYMENT" --query "properties.outputs.$1.value" -o tsv
@@ -38,32 +38,34 @@ export PG_ADMIN_PASSWORD
 DEPLOYER_OBJECT_ID=$(az ad signed-in-user show --query id -o tsv)
 export DEPLOYER_OBJECT_ID
 
-# Keep the image that is currently running (CI may have shipped a newer one). Empty on first run,
-# which makes the template skip the Container App until an image exists.
-API_IMAGE=$(az resource show -g "$RG" -n "$CONTAINER_APP" --resource-type Microsoft.App/containerApps \
-  --query 'properties.template.containers[0].image' -o tsv 2>/dev/null || true)
+# Whoever signs up with this address becomes the first Admin. Defaults to the person deploying.
+BOOTSTRAP_ADMIN_EMAIL="${BOOTSTRAP_ADMIN_EMAIL:-$(az account show --query user.name -o tsv)}"
+export BOOTSTRAP_ADMIN_EMAIL
+
+# First run only: create everything except the Container App, which needs an image to exist.
+REGISTRY=$(az acr list -g "$RG" --query '[0].name' -o tsv)
+if [[ -z "$REGISTRY" ]]; then
+  echo "==> Infrastructure (first run)"
+  export API_IMAGE=''
+  deploy_infra
+  REGISTRY=$(output registryName)
+fi
+
+# Built by Azure Container Registry from the uploaded source, so no local Docker is involved.
+echo "==> API image (built in Azure)"
+TAG="$(git rev-parse --short HEAD)-$(date +%Y%m%d%H%M%S)"
+az acr build -r "$REGISTRY" -t "ledgerly-api:$TAG" -f apps/api/Dockerfile \
+  --build-arg "GIT_SHA=$TAG" --platform linux/amd64 .
+API_IMAGE="$(az acr show -n "$REGISTRY" --query loginServer -o tsv)/ledgerly-api:$TAG"
 export API_IMAGE
 
-echo "==> Infrastructure"
-deploy_infra
-
-echo "==> API image"
-TAG="$(git rev-parse --short HEAD)-$(date +%Y%m%d%H%M%S)"
-API_IMAGE="$(output registryLoginServer)/ledgerly-api:$TAG"
-az acr login -n "$(output registryName)"
-docker build --platform linux/amd64 -f apps/api/Dockerfile --build-arg "GIT_SHA=$TAG" -t "$API_IMAGE" --push .
-
-echo "==> API (Container App) -> $API_IMAGE"
+echo "==> Infrastructure and API (Container App) -> $API_IMAGE"
 deploy_infra
 
 echo "==> Web app"
 API_URL=$(output apiUrl)
 WEB_URL=$(output webUrl)
-VITE_ENTRA_TENANT_ID=$(output entraTenantId)
-VITE_ENTRA_SPA_CLIENT_ID=$(output entraSpaClientId)
-VITE_ENTRA_API_SCOPE="api://$(output entraApiClientId)/access_as_user"
-VITE_API_BASE_URL="$API_URL"
-export VITE_ENTRA_TENANT_ID VITE_ENTRA_SPA_CLIENT_ID VITE_ENTRA_API_SCOPE VITE_API_BASE_URL
+export VITE_API_BASE_URL="$API_URL"
 npm run build -w @ledgerly/shared
 npm run build -w @ledgerly/web
 
@@ -78,3 +80,4 @@ echo
 echo
 echo "Web: $WEB_URL"
 echo "API: $API_URL"
+echo "First admin: sign up at the web URL as $BOOTSTRAP_ADMIN_EMAIL"

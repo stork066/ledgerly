@@ -16,7 +16,10 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     res.status(status).json(body);
   };
 
-  if (err instanceof HttpError) return send(err.status, err.code, err.message);
+  if (err instanceof HttpError) {
+    if (err.status >= 500) req.log.error({ err }, 'request failed');
+    return send(err.status, err.code, err.message);
+  }
   if (err instanceof ZodError) return send(400, 'validation_error', 'Request validation failed');
 
   const status = clientErrorStatus(err);

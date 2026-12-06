@@ -1,22 +1,24 @@
 import { pino } from 'pino';
 import { createApp } from './app.ts';
-import { createTokenVerifier } from './auth/tokenVerifier.ts';
+import { createAuthService } from './auth/authService.ts';
 import { config } from './config.ts';
 import { createPrisma } from './db.ts';
-import { createPrismaUserStore } from './users/userStore.ts';
+import { createAcsEmailSender, createConsoleEmailSender } from './email/emailSender.ts';
 
 const logger = pino({ level: config.LOG_LEVEL });
 const prisma = createPrisma(config.DATABASE_URL);
+
+const email =
+  config.ACS_ENDPOINT && config.EMAIL_SENDER_ADDRESS
+    ? createAcsEmailSender(config.ACS_ENDPOINT, config.EMAIL_SENDER_ADDRESS)
+    : createConsoleEmailSender(logger);
 
 const app = createApp({
   logger,
   version: config.GIT_SHA,
   webOrigins: config.WEB_ORIGINS,
-  verifyAccessToken: createTokenVerifier({
-    tenantId: config.ENTRA_TENANT_ID,
-    audience: config.ENTRA_API_CLIENT_ID,
-  }),
-  users: createPrismaUserStore(prisma),
+  prisma,
+  auth: createAuthService({ prisma, email, bootstrapAdminEmail: config.BOOTSTRAP_ADMIN_EMAIL }),
   checkDb: () => prisma.$queryRaw`SELECT 1`,
 });
 

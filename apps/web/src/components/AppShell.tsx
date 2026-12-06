@@ -1,6 +1,6 @@
 import { LayoutDashboard, LogOut } from 'lucide-react';
 import { NavLink, Outlet } from 'react-router';
-import { signOut } from '@/auth/msal';
+import { signOut } from '@/auth/authApi';
 import { Logo } from '@/components/Logo';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -73,26 +73,17 @@ function UserMenu() {
 }
 
 function ProfileError({ error, onRetry }: { error: Error; onRetry: () => void }) {
-  const noRole = error instanceof ApiRequestError && error.status === 403;
   return (
     <Alert variant="destructive" className="mx-auto max-w-xl">
-      <AlertTitle>
-        {noRole ? 'No Ledgerly role assigned' : 'Could not load your profile'}
-      </AlertTitle>
+      <AlertTitle>Could not load your profile</AlertTitle>
       <AlertDescription className="flex flex-col items-start gap-3">
-        <p>
-          {noRole
-            ? 'Your account signed in, but an administrator has not given it a Ledgerly role yet.'
-            : 'The Ledgerly service did not respond as expected. Please try again in a moment.'}
-        </p>
+        <p>The Ledgerly service did not respond as expected. Please try again in a moment.</p>
         {error instanceof ApiRequestError && (
           <p className="font-mono text-xs">Reference: {error.correlationId}</p>
         )}
-        {!noRole && (
-          <Button variant="outline" size="sm" onClick={onRetry}>
-            Try again
-          </Button>
-        )}
+        <Button variant="outline" size="sm" onClick={onRetry}>
+          Try again
+        </Button>
       </AlertDescription>
     </Alert>
   );

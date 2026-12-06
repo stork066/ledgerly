@@ -15,8 +15,8 @@ function staticWebAppConfig(apiOrigin: string): Plugin {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self'",
-    `connect-src 'self' ${apiOrigin} https://login.microsoftonline.com`,
-    'frame-src https://login.microsoftonline.com',
+    `connect-src 'self' ${apiOrigin}`,
+    "frame-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -26,11 +26,9 @@ function staticWebAppConfig(apiOrigin: string): Plugin {
   const config = {
     navigationFallback: {
       rewrite: '/index.html',
-      exclude: ['/assets/*', '/redirect.html', '/favicon.svg'],
+      exclude: ['/assets/*', '/favicon.svg'],
     },
     routes: [
-      // The sign-in response passes through this page, so it must never be cached.
-      { route: '/redirect.html', headers: { 'Cache-Control': 'no-store' } },
       { route: '/assets/*', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' } },
     ],
     globalHeaders: {
@@ -64,15 +62,6 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss(), staticWebAppConfig(apiOrigin)],
     resolve: {
       alias: { '@': path.resolve(root, './src') },
-    },
-    build: {
-      rollupOptions: {
-        input: {
-          main: path.resolve(root, 'index.html'),
-          // MSAL v5 redirect bridge page (see src/auth/redirect.ts).
-          redirect: path.resolve(root, 'redirect.html'),
-        },
-      },
     },
     server: { port: 5173, strictPort: true },
   };

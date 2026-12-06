@@ -1,55 +1,76 @@
-import { ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
-import { toast } from 'sonner';
-import { signIn } from '@/auth/msal';
-import { Logo } from '@/components/Logo';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
+import { Link } from 'react-router';
+import type { z } from 'zod';
+import { loginRequestSchema } from '@ledgerly/shared';
+import { authErrorMessage, signIn } from '@/auth/authApi';
+import { AuthLayout, FormError } from '@/components/AuthLayout';
+import { Field, PasswordField } from '@/components/Field';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
-function MicrosoftMark() {
-  return (
-    <svg viewBox="0 0 21 21" className="size-4" aria-hidden="true">
-      <rect x="1" y="1" width="9" height="9" fill="#f25022" />
-      <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
-      <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
-      <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
-    </svg>
-  );
-}
+type FormInput = z.input<typeof loginRequestSchema>;
+type FormOutput = z.output<typeof loginRequestSchema>;
 
 export function SignInPage() {
-  const [pending, setPending] = useState(false);
+  const {
+    register,
+    handleSubmit,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm<FormInput, unknown, FormOutput>({ resolver: zodResolver(loginRequestSchema) });
 
-  async function handleSignIn() {
-    setPending(true);
+  async function onSubmit(values: FormOutput) {
     try {
-      await signIn();
-    } catch {
-      setPending(false);
-      toast.error('Could not start sign-in. Please try again.');
+      await signIn(values);
+    } catch (error) {
+      setError('root', { message: authErrorMessage(error) });
     }
   }
 
   return (
-    <main className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted/40 p-6">
-      <Logo />
-      <Card className="w-full max-w-sm">
-        <CardHeader className="text-center">
-          <CardTitle className="text-xl">Sign in to Ledgerly</CardTitle>
-          <CardDescription>Expense reports with AI-assisted policy review.</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <Button size="lg" variant="outline" onClick={handleSignIn} disabled={pending}>
-            <MicrosoftMark />
-            {pending ? 'Redirecting to Microsoft...' : 'Sign in with Microsoft'}
-          </Button>
-          <p className="flex items-start gap-2 text-xs text-muted-foreground">
-            <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            Use your organization account. Access requires a Ledgerly role assigned by an
-            administrator.
-          </p>
-        </CardContent>
-      </Card>
-    </main>
+    <AuthLayout
+      title="Sign in to Ledgerly"
+      description="Expense reports with AI-assisted policy review."
+      footer={
+        <>
+          New to Ledgerly?{' '}
+          <Link
+            to="/register"
+            className="font-medium text-foreground underline-offset-4 hover:underline"
+          >
+            Create an account
+          </Link>
+        </>
+      }
+    >
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-4">
+        <FormError message={errors.root?.message} />
+        <Field
+          label="Work email"
+          type="email"
+          autoComplete="username"
+          autoFocus
+          error={errors.email?.message}
+          {...register('email')}
+        />
+        <PasswordField
+          label="Password"
+          autoComplete="current-password"
+          error={errors.password?.message}
+          labelAction={
+            <Link
+              to="/forgot-password"
+              className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Forgot password?
+            </Link>
+          }
+          {...register('password')}
+        />
+        <Button type="submit" size="lg" disabled={isSubmitting}>
+          {isSubmitting ? 'Signing in...' : 'Sign in'}
+        </Button>
+      </form>
+    </AuthLayout>
   );
 }

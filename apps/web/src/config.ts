@@ -4,10 +4,7 @@ function required(name: keyof ImportMetaEnv): string {
   return value;
 }
 
-// Public identifiers only. Nothing in a browser bundle can be secret.
+// Nothing in a browser bundle can be secret; this is only the API's public address.
 export const config = {
-  tenantId: required('VITE_ENTRA_TENANT_ID'),
-  spaClientId: required('VITE_ENTRA_SPA_CLIENT_ID'),
-  apiScope: required('VITE_ENTRA_API_SCOPE'),
   apiBaseUrl: required('VITE_API_BASE_URL').replace(/\/$/, ''),
 };

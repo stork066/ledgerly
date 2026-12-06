@@ -9,12 +9,16 @@ datasource db {
   provider = "postgresql"
 }
 
-// Values match the Entra ID app role values so the token `roles` claim maps 1:1.
 enum Role {
   Employee
   Manager
   Finance
   Admin
+}
+
+enum EmailCodePurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
 }
 
 enum ReportStatus {
@@ -61,25 +65,57 @@ enum ApprovalDecision {
   RETURNED
 }
 
+// A row exists only after the person proved control of the mailbox with an emailed code.
 model User {
-  id            String   @id @default(uuid()) @db.Uuid
-  entraObjectId String   @unique @db.Uuid
-  name          String
-  email         String
-  department    String?
-  // Cache of the token `roles` claim, refreshed on every authenticated request.
-  roles         Role[]
-  managerId     String?  @db.Uuid
-  manager       User?    @relation("ManagerReports", fields: [managerId], references: [id], onDelete: SetNull)
-  directReports User[]   @relation("ManagerReports")
-  createdAt     DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  id               String    @id @default(uuid()) @db.Uuid
+  // Always stored lowercased.
+  email            String    @unique
+  name             String
+  // Argon2id hash in PHC string format; the password itself is never stored.
+  passwordHash     String
+  failedLoginCount Int       @default(0)
+  lockedUntil      DateTime? @db.Timestamptz(3)
+  department       String?
+  roles            Role[]
+  managerId        String?   @db.Uuid
+  manager          User?     @relation("ManagerReports", fields: [managerId], references: [id], onDelete: SetNull)
+  directReports    User[]    @relation("ManagerReports")
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
 
+  sessions    Session[]
   reports     ExpenseReport[]
   approvals   Approval[]
   auditEvents AuditEvent[]
 
   @@index([managerId])
+}
+
+// A signed-in browser session. Only the SHA-256 hash of the bearer token is stored.
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([userId])
+}
+
+// The current 6-digit code emailed to an address (one per purpose). Only its hash is stored.
+// Keyed by email, not user: sign-up codes are sent before any account exists.
+model EmailCode {
+  id         String           @id @default(uuid()) @db.Uuid
+  email      String
+  purpose    EmailCodePurpose
+  codeHash   String
+  attempts   Int              @default(0)
+  expiresAt  DateTime         @db.Timestamptz(3)
+  consumedAt DateTime?        @db.Timestamptz(3)
+  createdAt  DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@unique([email, purpose])
 }
 
 model ExpenseReport {

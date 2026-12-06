@@ -16,6 +16,21 @@ jobs:
   verify:
     name: Lint, typecheck, test, build
     runs-on: ubuntu-latest
+    # The API tests run against a real Postgres (same major version as production).
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ledgerly
+          POSTGRES_PASSWORD: ledgerly
+          POSTGRES_DB: ledgerly
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ledgerly"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,10 +45,7 @@ jobs:
       - name: Build web app
         run: npm run build -w @ledgerly/web
         env:
-          # Placeholder values: this build only proves the app compiles.
-          VITE_ENTRA_TENANT_ID: 00000000-0000-0000-0000-000000000000
-          VITE_ENTRA_SPA_CLIENT_ID: 00000000-0000-0000-0000-000000000000
-          VITE_ENTRA_API_SCOPE: api://00000000-0000-0000-0000-000000000000/access_as_user
+          # Placeholder value: this build only proves the app compiles.
           VITE_API_BASE_URL: https://api.example.com
       - name: Build API image
         run: docker build -f apps/api/Dockerfile -t ledgerly-api:ci .
