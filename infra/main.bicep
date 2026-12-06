@@ -31,7 +31,7 @@ param pgAdminPassword string
 @description('Object ID of the person deploying. Gets read/write access to Key Vault secrets. Optional.')
 param deployerObjectId string = ''
 
-@description('GitHub repository (owner/name) allowed to deploy through OIDC. Empty disables the CI identity.')
+@description('GitHub repository allowed to deploy through OIDC, exactly as it appears in the token subject: owner@ownerId/name@repoId. Empty disables the CI identity.')
 param githubRepository string = ''
 
 @description('Branch whose workflow runs may deploy.')
