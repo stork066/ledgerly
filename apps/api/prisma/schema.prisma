@@ -1,0 +1,204 @@
+// Ledgerly data model. Money is stored as integer cents. All timestamps are UTC.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Values match the Entra ID app role values so the token `roles` claim maps 1:1.
+enum Role {
+  Employee
+  Manager
+  Finance
+  Admin
+}
+
+enum ReportStatus {
+  DRAFT
+  SUBMITTED
+  AI_REVIEW
+  PENDING_MANAGER
+  PENDING_FINANCE
+  RETURNED
+  REJECTED
+  APPROVED
+  REIMBURSED
+}
+
+enum ExpenseCategory {
+  AIRFARE
+  LODGING
+  MEALS
+  GROUND_TRANSPORT
+  CLIENT_ENTERTAINMENT
+  OTHER
+}
+
+enum AiReviewStatus {
+  PENDING
+  COMPLETED
+  UNAVAILABLE
+}
+
+enum AiVerdict {
+  APPROVE
+  REVIEW
+  REJECT_RECOMMENDED
+}
+
+enum ApprovalStep {
+  MANAGER
+  FINANCE
+}
+
+enum ApprovalDecision {
+  APPROVED
+  REJECTED
+  RETURNED
+}
+
+model User {
+  id            String   @id @default(uuid()) @db.Uuid
+  entraObjectId String   @unique @db.Uuid
+  name          String
+  email         String
+  department    String?
+  // Cache of the token `roles` claim, refreshed on every authenticated request.
+  roles         Role[]
+  managerId     String?  @db.Uuid
+  manager       User?    @relation("ManagerReports", fields: [managerId], references: [id], onDelete: SetNull)
+  directReports User[]   @relation("ManagerReports")
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  reports     ExpenseReport[]
+  approvals   Approval[]
+  auditEvents AuditEvent[]
+
+  @@index([managerId])
+}
+
+model ExpenseReport {
+  id              String       @id @default(uuid()) @db.Uuid
+  // Human-friendly number shown in the UI as ER-00042.
+  reportNumber    Int          @unique @default(autoincrement())
+  submitterId     String       @db.Uuid
+  submitter       User         @relation(fields: [submitterId], references: [id], onDelete: Restrict)
+  title           String
+  businessPurpose String
+  currency        String       @default("USD") @db.Char(3)
+  status          ReportStatus @default(DRAFT)
+  totalCents      Int          @default(0)
+  submittedAt     DateTime?    @db.Timestamptz(3)
+  reimbursedAt    DateTime?    @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
+
+  lineItems   LineItem[]
+  aiReviews   AIReview[]
+  approvals   Approval[]
+  auditEvents AuditEvent[]
+
+  @@index([submitterId, status])
+  @@index([status])
+}
+
+model LineItem {
+  id          String          @id @default(uuid()) @db.Uuid
+  reportId    String          @db.Uuid
+  report      ExpenseReport   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  category    ExpenseCategory
+  merchant    String
+  expenseDate DateTime        @db.Date
+  amountCents Int
+  taxCents    Int?
+  description String?
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+
+  receipt Receipt?
+
+  @@index([reportId])
+}
+
+model Receipt {
+  id            String   @id @default(uuid()) @db.Uuid
+  lineItemId    String   @unique @db.Uuid
+  lineItem      LineItem @relation(fields: [lineItemId], references: [id], onDelete: Cascade)
+  // Path inside the private receipts container; never a public URL.
+  blobPath      String
+  contentType   String
+  sizeBytes     Int
+  ocrJson       Json?
+  ocrConfidence Float?
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model AIReview {
+  id          String         @id @default(uuid()) @db.Uuid
+  reportId    String         @db.Uuid
+  report      ExpenseReport  @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  attempt     Int
+  status      AiReviewStatus @default(PENDING)
+  riskScore   Int?
+  verdict     AiVerdict?
+  flags       Json?
+  rawPayload  Json?
+  requestedAt DateTime       @default(now()) @db.Timestamptz(3)
+  completedAt DateTime?      @db.Timestamptz(3)
+
+  // Makes the n8n callback idempotent on reportId + attempt.
+  @@unique([reportId, attempt])
+}
+
+model Approval {
+  id         String           @id @default(uuid()) @db.Uuid
+  reportId   String           @db.Uuid
+  report     ExpenseReport    @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  step       ApprovalStep
+  approverId String           @db.Uuid
+  approver   User             @relation(fields: [approverId], references: [id], onDelete: Restrict)
+  decision   ApprovalDecision
+  comment    String?
+  createdAt  DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@index([reportId])
+}
+
+// Per-category spending limit, editable by Admins.
+model PolicyRule {
+  id                String          @id @default(uuid()) @db.Uuid
+  category          ExpenseCategory @unique
+  perItemLimitCents Int?
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(3)
+}
+
+// Single-row table (id is always 1) holding the routing thresholds.
+model PolicySettings {
+  id                        Int      @id @default(1)
+  autoApproveThresholdCents Int      @default(10000)
+  autoApproveMaxRiskScore   Int      @default(30)
+  financeThresholdCents     Int      @default(100000)
+  updatedAt                 DateTime @updatedAt @db.Timestamptz(3)
+}
+
+// Append-only: a database trigger rejects UPDATE and DELETE (see the init migration).
+model AuditEvent {
+  id            String         @id @default(uuid()) @db.Uuid
+  reportId      String?        @db.Uuid
+  report        ExpenseReport? @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  // Null when the actor is the system or the AI reviewer.
+  actorId       String?        @db.Uuid
+  actor         User?          @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action        String
+  before        Json?
+  after         Json?
+  correlationId String?
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([reportId, createdAt])
+}

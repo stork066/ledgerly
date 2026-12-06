@@ -1,0 +1,107 @@
+name: Deploy
+
+# Ships application code to the existing Azure environment after CI passes on main.
+# Infrastructure changes (infra/main.bicep) are applied with scripts/deploy.sh, not from CI.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # lets the job request an OIDC token; there is no stored Azure credential
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+env:
+  RESOURCE_GROUP: rg-ledgerly-prod
+  DEPLOYMENT_NAME: ledgerly-prod
+
+jobs:
+  deploy:
+    name: Deploy API and web
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Sign in to Azure (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Read deployment outputs
+        id: infra
+        run: |
+          read_output() {
+            az deployment group show -g "$RESOURCE_GROUP" -n "$DEPLOYMENT_NAME" \
+              --query "properties.outputs.$1.value" -o tsv
+          }
+          for name in registryName registryLoginServer containerAppName staticWebAppName \
+            apiUrl entraTenantId entraApiClientId entraSpaClientId; do
+            echo "$name=$(read_output "$name")" >> "$GITHUB_OUTPUT"
+          done
+          echo "tag=$(git rev-parse --short HEAD)-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push API image
+        run: |
+          az acr login -n "${{ steps.infra.outputs.registryName }}"
+          docker build -f apps/api/Dockerfile --build-arg "GIT_SHA=$TAG" -t "$IMAGE" --push .
+        env:
+          TAG: ${{ steps.infra.outputs.tag }}
+          IMAGE: ${{ steps.infra.outputs.registryLoginServer }}/ledgerly-api:${{ steps.infra.outputs.tag }}
+
+      # The new revision applies pending Prisma migrations on start, before it takes traffic.
+      - name: Deploy API
+        run: |
+          az containerapp update -g "$RESOURCE_GROUP" -n "${{ steps.infra.outputs.containerAppName }}" \
+            --image "$IMAGE" --output none
+        env:
+          IMAGE: ${{ steps.infra.outputs.registryLoginServer }}/ledgerly-api:${{ steps.infra.outputs.tag }}
+
+      - name: Wait for the API to be ready
+        run: |
+          curl -fsS --retry 30 --retry-delay 10 --retry-all-errors \
+            "${{ steps.infra.outputs.apiUrl }}/readyz" | grep -q "$TAG"
+        env:
+          TAG: ${{ steps.infra.outputs.tag }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+
+      - name: Build web app
+        run: npm run build -w @ledgerly/shared && npm run build -w @ledgerly/web
+        env:
+          VITE_ENTRA_TENANT_ID: ${{ steps.infra.outputs.entraTenantId }}
+          VITE_ENTRA_SPA_CLIENT_ID: ${{ steps.infra.outputs.entraSpaClientId }}
+          VITE_ENTRA_API_SCOPE: api://${{ steps.infra.outputs.entraApiClientId }}/access_as_user
+          VITE_API_BASE_URL: ${{ steps.infra.outputs.apiUrl }}
+
+      - name: Get Static Web App deployment token
+        id: swa
+        run: |
+          token=$(az staticwebapp secrets list -g "$RESOURCE_GROUP" \
+            -n "${{ steps.infra.outputs.staticWebAppName }}" --query properties.apiKey -o tsv)
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy web app
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ steps.swa.outputs.token }}
+          action: upload
+          app_location: apps/web/dist
+          skip_app_build: true
+          skip_api_build: true

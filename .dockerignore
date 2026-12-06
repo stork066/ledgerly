@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/coverage
+.git
+.github
+.vscode
+docs
+infra
+scripts
+apps/web/*
+!apps/web/package.json
+apps/api/src/generated
