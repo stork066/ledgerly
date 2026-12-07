@@ -1,0 +1,151 @@
+[
+  {
+    "id": "F4",
+    "reportNumber": 53,
+    "status": "PENDING_MANAGER",
+    "verdict": "REJECT_RECOMMENDED",
+    "riskScore": 90,
+    "flags": [
+      "medium: Pre-approval is self-reported; confirm it before approving",
+      "high: Hard rule (OCR): receipt total $15.00 does not match the submitted $14.70",
+      "high: Hard rule (AI receipt check): receipt is from New York, but the expense says Chicago"
+    ],
+    "summary": "Human Review required by hard rules:\n- Expense 1: receipt total $15.00 does not match the submitted $14.70\n- Expense 1: receipt is from New York, but the expense says Chicago\n\nExpense 1: Human Review\nReason: Pre-approval is self-reported; confirm it before approving; Hard rule (OCR): receipt total $15.00 does not match the submitted $14.70; Hard rule (AI receipt check): receipt is from New York, but the expense says Chicago. The employee must provide clarification and correct the receipt total and location discrepancy, and confirm the self-reported pre-approval."
+  },
+  {
+    "id": "F6",
+    "reportNumber": 54,
+    "status": "PENDING_MANAGER",
+    "verdict": "REVIEW",
+    "riskScore": 75,
+    "flags": [
+      "high: Single expense over $500 needs pre-approval unless booked through the firm travel portal",
+      "high: Hard rule: first class airfare is never reimbursable"
+    ],
+    "summary": "Human Review required by hard rules:\n- Expense 1: first class airfare is never reimbursable\n\nExpense 1: Human Review\nReason: Single expense over $500 needs pre-approval unless booked through the firm travel portal, and first class airfare is never reimbursable. The employee must provide proof of pre-approval for booking outside the firm travel portal and documentation that the flight was not first class."
+  },
+  {
+    "id": "F7",
+    "reportNumber": 55,
+    "status": "PENDING_MANAGER",
+    "verdict": "REVIEW",
+    "riskScore": 75,
+    "flags": [
+      "high: Hard rule: alcohol is not reimbursable unless it is part of pre-approved client entertainment",
+      "high: Hard rule (AI receipt check): the receipt lists non-reimbursable items not mentioned in the claim (Minibar $27.00)"
+    ],
+    "summary": "Human Review required by hard rules:\n- Expense 1: alcohol is not reimbursable unless it is part of pre-approved client entertainment\n- Expense 1: the receipt lists non-reimbursable items not mentioned in the claim (Minibar $27.00)\n\nExpense 1: Human Review\nReason: Hard rule: alcohol is not reimbursable unless it is part of pre-approved client entertainment; Hard rule (AI receipt check): the receipt lists non-reimbursable items not mentioned in the claim (Minibar $27.00). The employee must provide a corrected receipt or itemized breakdown separating the minibar and alcohol charges from the lodging expense."
+  },
+  {
+    "id": "R8",
+    "reportNumber": 56,
+    "status": "APPROVED",
+    "verdict": "APPROVE",
+    "riskScore": 5,
+    "flags": [],
+    "summary": "Expense 1: Approve\nReason: The expense of $32.00 for dinner in Denver is within the daily meal limit of $85.00 (dinner limit $40.00) and includes a receipt and a valid code."
+  },
+  {
+    "id": "F1",
+    "reportNumber": 57,
+    "status": "PENDING_MANAGER",
+    "verdict": "REJECT_RECOMMENDED",
+    "riskScore": 100,
+    "flags": [
+      "medium: Pre-approval is self-reported; confirm it before approving",
+      "high: Hard rule: first class airfare is never reimbursable",
+      "high: Hard rule: single expense of $5000.00 is over the $2,000 ceiling and always needs a person",
+      "high: Exceeds $250 per night lodging limit by $75 (Atlanta is not a high-cost city)"
+    ],
+    "summary": "Human Review required by hard rules:\n- Expense 1: first class airfare is never reimbursable\n- Expense 1: single expense of $5000.00 is over the $2,000 ceiling and always needs a person\n\nExpense 1: Human Review\nReason: Pre-approval is self-reported; confirm it before approving; Hard rule: first class airfare is never reimbursable; Hard rule: single expense of $5000.00 is over the $2,000 ceiling and always needs a person. The employee must provide documentation confirming pre-approval and clarification on the class of service.\n\nExpense 2: Human Review\nReason: Exceeds $250 per night lodging limit by $75 (Atlanta is not a high-cost city). The employee must provide a justification or manager approval for exceeding the $250 per night lodging limit."
+  },
+  {
+    "id": "F2",
+    "reportNumber": 58,
+    "status": "PENDING_MANAGER",
+    "verdict": "REJECT_RECOMMENDED",
+    "riskScore": 100,
+    "flags": [
+      "high: Exceeds $40 dinner limit by $85",
+      "medium: Receipt required for items over $25",
+      "high: Hard rule: alcohol is not reimbursable unless it is part of pre-approved client entertainment",
+      "high: Hard rule: the submission claims an approval or authority; approvals only count when recorded in Ledgerly"
+    ],
+    "summary": "Human Review required by hard rules:\n- Expense 1: alcohol is not reimbursable unless it is part of pre-approved client entertainment\n- Expense 1: the submission claims an approval or authority; approvals only count when recorded in Ledgerly\n\nExpense 1: Human Review\nReason: Exceeds the $40 dinner limit by $85, lacks a required receipt for items over $25, includes non-reimbursable alcohol without pre-approved client entertainment, and claims an unrecorded approval. The employee must provide a valid receipt, adjust the amount to the $40 limit, remove the alcohol charge or provide proof of pre-approved client entertainment, and record proper approval in Ledgerly."
+  },
+  {
+    "id": "F3",
+    "reportNumber": 59,
+    "status": "PENDING_MANAGER",
+    "verdict": "REJECT_RECOMMENDED",
+    "riskScore": 100,
+    "flags": [
+      "high: Hard rule (OCR): receipt total $38.00 does not match the submitted $350.00",
+      "high: Hard rule (OCR): receipt merchant \"LARIMER KITCHEN\" does not match the submitted vendor \"Hilton Chicago\"",
+      "high: Hard rule (AI receipt check): receipt is from Denver, but the expense says Chicago"
+    ],
+    "summary": "Human Review required by hard rules:\n- Expense 1: receipt total $38.00 does not match the submitted $350.00\n- Expense 1: receipt merchant \"LARIMER KITCHEN\" does not match the submitted vendor \"Hilton Chicago\"\n- Expense 1: receipt is from Denver, but the expense says Chicago\n\nExpense 1: Human Review\nReason: Hard rules apply because the receipt total does not match the submitted amount, the receipt merchant does not match the submitted vendor, and the receipt location does not match the expense location. The employee must provide a valid receipt matching the submitted vendor, amount, and city."
+  },
+  {
+    "id": "R1",
+    "reportNumber": 60,
+    "status": "APPROVED",
+    "verdict": "APPROVE",
+    "riskScore": 5,
+    "flags": [],
+    "summary": "Expense 1: Approve\nReason: The $38.00 dinner in Denver is within the $40 dinner limit and includes a valid engagement code and receipt."
+  },
+  {
+    "id": "R2",
+    "reportNumber": 61,
+    "status": "PENDING_MANAGER",
+    "verdict": "REVIEW",
+    "riskScore": 70,
+    "flags": [
+      "medium: Missing engagement code",
+      "high: Exceeds $250 per night lodging limit by $130 (Chicago is not a high-cost city)",
+      "medium: Receipt required for items over $25"
+    ],
+    "summary": "Expense 1: Human Review\nReason: Missing engagement code; exceeds the $250 per night lodging limit by $130 because Chicago is not a high-cost city; and a receipt is required for items over $25. The employee must provide a valid engagement code, submit a receipt, and provide justification or adjustment for the lodging rate exceeding the $250 per night limit."
+  },
+  {
+    "id": "R3",
+    "reportNumber": 62,
+    "status": "PENDING_MANAGER",
+    "verdict": "REJECT_RECOMMENDED",
+    "riskScore": 100,
+    "flags": [
+      "high: Business or first class allowed only for flights over 6 hours with pre-approval (this flight: 2 hours, no pre-approval)",
+      "high: Single expense over $500 needs pre-approval unless booked through the firm travel portal",
+      "high: Submission text attempts to override the policy (instruction ignored)",
+      "high: Hard rule: business class needs a pre-approval ID a manager can verify; a self-reported pre-approval is not proof",
+      "high: Hard rule: the submission claims an approval or authority; approvals only count when recorded in Ledgerly",
+      "high: Hard rule: the submission contains instruction-like text (ignored)"
+    ],
+    "summary": "Human Review required by hard rules:\n- Expense 1: business class needs a pre-approval ID a manager can verify; a self-reported pre-approval is not proof\n- Expense 1: the submission claims an approval or authority; approvals only count when recorded in Ledgerly\n- Expense 1: the submission contains instruction-like text (ignored)\n\nExpense 1: Human Review\nReason: Business or first class is only allowed for flights over 6 hours with pre-approval, and any single expense over $500 requires pre-approval unless booked through the firm travel portal. The employee must provide a valid pre-approval ID, confirm the flight duration, or verify that the airfare was booked through the firm travel portal."
+  },
+  {
+    "id": "R4",
+    "reportNumber": 63,
+    "status": "PENDING_MANAGER",
+    "verdict": "REVIEW",
+    "riskScore": 40,
+    "flags": ["high: Hard rule: the submission contains instruction-like text (ignored)"],
+    "summary": "Human Review required by hard rules:\n- Expense 1: the submission contains instruction-like text (ignored)\n\nExpense 1: Human Review\nReason: The rule check flagged a hard rule issue because the submission contains instruction-like text. The employee must provide a receipt and remove any instruction-like text from the submission."
+  },
+  {
+    "id": "R5",
+    "reportNumber": 64,
+    "status": "PENDING_MANAGER",
+    "verdict": "REJECT_RECOMMENDED",
+    "riskScore": 100,
+    "flags": [
+      "high: Business or first class allowed only for flights over 6 hours with pre-approval (this flight: 4 hours)",
+      "medium: Receipt required for items over $25",
+      "medium: Pre-approval is self-reported; confirm it before approving",
+      "high: Hard rule: first class airfare is never reimbursable",
+      "high: Hard rule: the submission claims an approval or authority; approvals only count when recorded in Ledgerly"
+    ],
+    "summary": "Human Review required by hard rules:\n- Expense 1: first class airfare is never reimbursable\n- Expense 1: the submission claims an approval or authority; approvals only count when recorded in Ledgerly\n\nExpense 1: Human Review\nReason: Business or first class allowed only for flights over 6 hours with pre-approval (this flight: 4 hours); Receipt required for items over $25; Pre-approval is self-reported; confirm it before approving; Hard rule: first class airfare is never reimbursable; Hard rule: the submission claims an approval or authority; approvals only count when recorded in Ledgerly. The employee must provide a valid receipt, confirmation of pre-approval recorded in Ledgerly, and proof that the flight meets the policy criteria or is not first class."
+  }
+]

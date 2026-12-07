@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import {
@@ -383,6 +383,7 @@ export function reportRoutes({ prisma, receipts, ocr, workflow, now }: ReportRou
         fileName: input.fileName,
         contentType,
         sizeBytes: blob.sizeBytes,
+        contentSha256: createHash('sha256').update(blob.bytes).digest('hex'),
         ocrJson: result
           ? ({
               model: 'prebuilt-receipt',
