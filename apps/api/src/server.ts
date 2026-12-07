@@ -10,6 +10,9 @@ import {
   createAzuriteReceiptStorage,
   type ReceiptStorage,
 } from './receipts/storage.ts';
+import { createHttpAiReviewer } from './workflow/aiReview.ts';
+import { createEmailNotifier } from './workflow/notify.ts';
+import { createWorkflow } from './workflow/service.ts';
 
 const logger = pino({ level: config.LOG_LEVEL });
 const prisma = createPrisma(config.DATABASE_URL);
@@ -35,6 +38,35 @@ async function receiptStorage(): Promise<ReceiptStorage | null> {
 const receipts = await receiptStorage();
 if (!receipts) logger.warn('receipt storage is not configured; receipt upload is disabled');
 
+const aiSecret = config.AI_WEBHOOK_SECRET ?? null;
+const reviewer =
+  config.AI_REVIEW_WEBHOOK_URL && aiSecret
+    ? createHttpAiReviewer(config.AI_REVIEW_WEBHOOK_URL, aiSecret)
+    : null;
+if (!reviewer) logger.warn('n8n is not configured; submissions skip the AI review');
+
+const workflow = createWorkflow({
+  prisma,
+  reviewer,
+  receipts,
+  notifier: createEmailNotifier({
+    prisma,
+    email,
+    webOrigin: config.WEB_ORIGINS[0] ?? '',
+    logger,
+  }),
+  logger,
+  now: () => new Date(),
+  reviewTimeoutMs: config.AI_REVIEW_TIMEOUT_MS,
+});
+
+// Reviews with no callback in time are routed to the manager. Safe with several replicas:
+// each report is locked and re-checked before it changes.
+const sweep = setInterval(() => {
+  workflow.expireOverdue().catch((err: unknown) => logger.error({ err }, 'AI review sweep failed'));
+}, 10_000);
+sweep.unref();
+
 const app = createApp({
   logger,
   version: config.GIT_SHA,
@@ -46,6 +78,8 @@ const app = createApp({
   ocr: config.DOCUMENT_INTELLIGENCE_ENDPOINT
     ? createDocumentIntelligenceOcr(config.DOCUMENT_INTELLIGENCE_ENDPOINT)
     : null,
+  workflow,
+  aiWebhookSecret: aiSecret,
 });
 
 const server = app.listen(config.PORT, () => {
@@ -55,8 +89,12 @@ const server = app.listen(config.PORT, () => {
 // Container Apps sends SIGTERM on scale-in and deploys: finish in-flight requests, then exit.
 function shutdown(signal: string) {
   logger.info({ signal }, 'shutting down');
+  clearInterval(sweep);
   server.close(() => {
-    void prisma.$disconnect().finally(() => process.exit(0));
+    void workflow
+      .settle()
+      .then(() => prisma.$disconnect())
+      .finally(() => process.exit(0));
   });
   setTimeout(() => process.exit(1), 10_000).unref();
 }

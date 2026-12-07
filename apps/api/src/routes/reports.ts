@@ -4,13 +4,15 @@ import { z } from 'zod';
 import {
   confirmReceiptRequestSchema,
   createReportRequestSchema,
+  decisionRequestSchema,
+  hasAnyRole,
   lineItemInputSchema,
   MAX_RECEIPT_BYTES,
   receiptUploadRequestSchema,
+  reportScopeSchema,
   updateReportRequestSchema,
   type LineItemData,
   type ReceiptUploadResponse,
-  type ReportStatus,
 } from '@ledgerly/shared';
 import { requireRole } from '../auth/middleware.ts';
 import type { PrismaClient } from '../db.ts';
@@ -22,9 +24,13 @@ import type { ReceiptStorage } from '../receipts/storage.ts';
 import {
   canEditReport,
   canReadReport,
+  canReimburse,
+  decisionStepFor,
   type ReportOwnership,
   type Viewer,
 } from '../reports/access.ts';
+import { lockReport } from '../reports/lock.ts';
+import type { Workflow } from '../workflow/service.ts';
 import {
   detailSelect,
   receiptSelect,
@@ -43,6 +49,7 @@ export interface ReportRouteDeps {
   receipts: ReceiptStorage | null;
   // Null when OCR is not configured; receipts are saved without auto-fill.
   ocr: ReceiptOcr | null;
+  workflow: Workflow;
   now: () => Date;
 }
 
@@ -87,18 +94,10 @@ async function loadOwnership(db: PrismaClient | Tx, reportId: string) {
   } satisfies ReportOwnership;
 }
 
-// Locks the report row for the rest of the transaction, so an edit and a submit cannot interleave.
 async function lockForEdit(tx: Tx, viewer: Viewer, reportId: string): Promise<void> {
-  const rows = await tx.$queryRaw<
-    { status: ReportStatus; submitterId: string; managerId: string | null }[]
-  >`
-    SELECT r."status"::text AS "status", r."submitterId"::text AS "submitterId", u."managerId"::text AS "managerId"
-    FROM "ExpenseReport" r JOIN "User" u ON u."id" = r."submitterId"
-    WHERE r."id" = ${reportId}::uuid
-    FOR UPDATE OF r`;
-  const row = rows[0];
-  if (!row) throw notFound();
-  assertCanEdit(viewer, { ...row, submitterManagerId: row.managerId });
+  const report = await lockReport(tx, reportId);
+  if (!report) throw notFound();
+  assertCanEdit(viewer, report);
 }
 
 async function recomputeTotal(tx: Tx, reportId: string): Promise<void> {
@@ -140,7 +139,7 @@ function lineItemData(item: LineItemData) {
   };
 }
 
-export function reportRoutes({ prisma, receipts, ocr, now }: ReportRouteDeps): Router {
+export function reportRoutes({ prisma, receipts, ocr, workflow, now }: ReportRouteDeps): Router {
   const router = Router();
 
   async function detail(viewer: Viewer, reportId: string) {
@@ -155,7 +154,13 @@ export function reportRoutes({ prisma, receipts, ocr, now }: ReportRouteDeps): R
       submitterManagerId: row.submitter.managerId,
     };
     if (!canReadReport(viewer, ownership)) throw notFound();
-    return toDetail(row, canEditReport(viewer, ownership));
+    const canEdit = canEditReport(viewer, ownership);
+    return toDetail(row, {
+      canEdit,
+      canSubmit: canEdit && row.lineItems.length > 0,
+      decisionStep: decisionStepFor(viewer, ownership),
+      canReimburse: canReimburse(viewer, ownership),
+    });
   }
 
   async function readableOwnership(viewer: Viewer, reportId: string) {
@@ -166,11 +171,31 @@ export function reportRoutes({ prisma, receipts, ocr, now }: ReportRouteDeps): R
 
   // ------------------------------------------------------------------ reports
 
-  // The signed-in user's own reports. Approval queues for managers and Finance come with M3.
+  // mine: the viewer's own reports. approvals: waiting for the viewer as manager (or, for Admins,
+  // from submitters with no manager). finance: everything at or past the finance step.
   router.get('/', async (req, res) => {
     const viewer = viewerOf(req);
+    const scope = reportScopeSchema.catch('mine').parse(req.query.scope);
+    let where: Prisma.ExpenseReportWhereInput;
+    if (scope === 'approvals') {
+      if (!hasAnyRole(viewer.roles, ['Manager', 'Admin'])) throw forbidden();
+      const mine = viewer.roles.includes('Manager')
+        ? [{ submitter: { managerId: viewer.id } }]
+        : [];
+      const orphans = viewer.roles.includes('Admin') ? [{ submitter: { managerId: null } }] : [];
+      where = {
+        status: 'PENDING_MANAGER',
+        submitterId: { not: viewer.id },
+        OR: [...mine, ...orphans],
+      };
+    } else if (scope === 'finance') {
+      if (!viewer.roles.includes('Finance')) throw forbidden();
+      where = { status: { in: ['PENDING_FINANCE', 'APPROVED', 'REIMBURSED'] } };
+    } else {
+      where = { submitterId: viewer.id };
+    }
     const rows = await prisma.expenseReport.findMany({
-      where: { submitterId: viewer.id },
+      where,
       orderBy: { updatedAt: 'desc' },
       take: 200,
       select: summarySelect,
@@ -212,6 +237,31 @@ export function reportRoutes({ prisma, receipts, ocr, now }: ReportRouteDeps): R
       await lockForEdit(tx, viewer, reportId);
       await tx.expenseReport.update({ where: { id: reportId }, data: input });
     });
+    res.json(await detail(viewer, reportId));
+  });
+
+  // ------------------------------------------------------------------ workflow
+
+  // Answers as soon as the report is locked in; the AI review runs in the background.
+  router.post('/:reportId/submit', async (req, res) => {
+    const viewer = viewerOf(req);
+    const reportId = parseId(req.params.reportId);
+    await workflow.submit(viewer, reportId, String(req.id));
+    res.json(await detail(viewer, reportId));
+  });
+
+  router.post('/:reportId/decision', async (req, res) => {
+    const viewer = viewerOf(req);
+    const reportId = parseId(req.params.reportId);
+    const input = decisionRequestSchema.parse(req.body);
+    await workflow.decide(viewer, reportId, input, String(req.id));
+    res.json(await detail(viewer, reportId));
+  });
+
+  router.post('/:reportId/reimburse', async (req, res) => {
+    const viewer = viewerOf(req);
+    const reportId = parseId(req.params.reportId);
+    await workflow.reimburse(viewer, reportId, String(req.id));
     res.json(await detail(viewer, reportId));
   });
 

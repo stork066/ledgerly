@@ -1,9 +1,10 @@
-import { FileText, Plus, Search } from 'lucide-react';
+import { ClipboardCheck, FileText, Plus, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import {
   formatCents,
   formatReportNumber,
+  hasAnyRole,
   type ReportStatus,
   type ReportSummary,
 } from '@ledgerly/shared';
@@ -70,6 +71,8 @@ function StatTile({ label, count, cents }: { label: string; count: number; cents
 export function DashboardPage() {
   const { data: me, isPending: mePending } = useMe();
   const { data: reports, isPending, error, refetch } = useReports();
+  const isApprover = Boolean(me && hasAnyRole(me.roles, ['Manager', 'Admin']));
+  const { data: waiting } = useReports('approvals', { enabled: isApprover });
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const navigate = useNavigate();
@@ -110,6 +113,22 @@ export function DashboardPage() {
           </Link>
         </Button>
       </div>
+
+      {waiting && waiting.length > 0 && (
+        <Link
+          to="/approvals"
+          className="flex items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+        >
+          <ClipboardCheck className="size-5 shrink-0" aria-hidden="true" />
+          <span>
+            <span className="font-medium">
+              {waiting.length} {waiting.length === 1 ? 'report is' : 'reports are'} waiting for your
+              approval.
+            </span>{' '}
+            Review them now.
+          </span>
+        </Link>
+      )}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {isPending ? (

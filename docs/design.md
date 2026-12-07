@@ -99,7 +99,9 @@ n8n runs in Azure as `ca-ledgerly-n8n-prod` (n8n 2.48.8, the version the workflo
 4. Add a code node that converts rule issues into `flags[{lineItemId, code, severity, reason}]`, a 0-100 `riskScore` and a `verdict`, then an **HTTP Request** node that POSTs the signed callback to `/api/webhooks/ai-review`.
 5. The form and Gmail path stays untouched as a fallback.
 
-Rule Check needs fields the generic line item does not have yet (city, engagement code, meal type, nights, attendees, client name, pre-approval, travel class, miles). Milestone 2 adds these as category-specific line item details. Exact node-by-node changes are delivered with Milestone 3.
+Rule Check reads the category-specific line item details added in Milestone 2 (city, engagement code, meal type, nights, attendees, client name, pre-approval, travel class, miles). The exact node-by-node changes are in `docs/n8n-integration.md`, and the ready-to-import workflow is `docs/n8n-workflow-ledgerly.json`.
+
+Routing (in the API, `apps/api/src/workflow/routing.ts`): a report is approved by policy, straight to Finance, only when the AI says approve, the risk score is at or below the policy maximum, no flag is medium or high, and the total is under the auto-approve threshold. Everything else goes to the manager. Manager approvals over the finance threshold also need Finance. No callback within 60 seconds, or a failed webhook call, sends the report to the manager marked "AI review unavailable".
 
 ## Scaling to a real enterprise
 

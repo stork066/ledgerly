@@ -194,12 +194,18 @@ model AIReview {
   riskScore   Int?
   verdict     AiVerdict?
   flags       Json?
+  // Plain-language recommendation written by the n8n agent, clamped to 4,000 characters.
+  summary     String?
+  // Why the review is UNAVAILABLE: not_configured, webhook_failed or timeout.
+  error       String?
   rawPayload  Json?
   requestedAt DateTime       @default(now()) @db.Timestamptz(3)
   completedAt DateTime?      @db.Timestamptz(3)
 
   // Makes the n8n callback idempotent on reportId + attempt.
   @@unique([reportId, attempt])
+  // The timeout sweep looks for old PENDING reviews.
+  @@index([status, requestedAt])
 }
 
 model Approval {

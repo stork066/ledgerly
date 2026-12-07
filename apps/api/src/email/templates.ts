@@ -52,3 +52,45 @@ export function passwordResetEmail(to: string, code: string): EmailMessage {
     code,
   );
 }
+
+const escapeHtml = (value: string) =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+// Sent between colleagues about a report. The title is the only user-written text, and it is escaped.
+export function reportUpdateEmail(
+  to: string,
+  update: { subject: string; intro: string; reportLabel: string; url: string },
+): EmailMessage {
+  const { subject, intro, reportLabel, url } = update;
+  return {
+    to,
+    subject,
+    text: `${intro}\n\n${reportLabel}\n\nOpen it in Ledgerly: ${url}\n\nLedgerly`,
+    html: `<!doctype html>
+<html lang="en">
+  <body style="margin:0;padding:24px;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#18181b;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;">
+            <tr>
+              <td style="padding:32px;">
+                <p style="margin:0 0 24px;font-size:18px;font-weight:bold;">Ledgerly</p>
+                <p style="margin:0 0 16px;font-size:15px;line-height:22px;">${escapeHtml(intro)}</p>
+                <p style="margin:0 0 24px;padding:16px;background:#f4f4f5;border-radius:8px;font-size:15px;font-weight:bold;">${escapeHtml(reportLabel)}</p>
+                <a href="${escapeHtml(url)}" style="display:inline-block;padding:10px 18px;background:#18181b;color:#ffffff;border-radius:8px;font-size:14px;text-decoration:none;">Open in Ledgerly</a>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`,
+  };
+}

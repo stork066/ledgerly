@@ -1,6 +1,8 @@
-import type { Role } from '@ledgerly/shared';
+import { pino } from 'pino';
+import type { ReportStatus, Role } from '@ledgerly/shared';
 import { hashSecret, newSessionToken } from '../auth/secrets.ts';
 import type { ReceiptStorage } from '../receipts/storage.ts';
+import { createWorkflow, type WorkflowDeps } from '../workflow/service.ts';
 import { prisma } from './testDb.ts';
 
 let counter = 0;
@@ -56,3 +58,23 @@ export function createMemoryStorage() {
 
 export const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
 export const PDF_BYTES = Buffer.from('%PDF-1.7\n%fake receipt\n');
+
+// A workflow wired to the test database that records notifications instead of emailing.
+export function createTestWorkflow(options: Partial<WorkflowDeps> = {}) {
+  const notifications: { reportId: string; status: ReportStatus }[] = [];
+  const workflow = createWorkflow({
+    prisma,
+    reviewer: null,
+    receipts: null,
+    notifier: {
+      statusChanged: async (reportId, status) => {
+        notifications.push({ reportId, status });
+      },
+    },
+    logger: pino({ level: 'silent' }),
+    now: () => new Date(),
+    reviewTimeoutMs: 60_000,
+    ...options,
+  });
+  return { workflow, notifications };
+}

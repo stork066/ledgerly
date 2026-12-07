@@ -15,6 +15,7 @@ import { authenticate, requireRole } from './auth/middleware.ts';
 import type { EmailMessage } from './email/emailSender.ts';
 import { errorHandler } from './middleware/errorHandler.ts';
 import { requestContext } from './middleware/requestContext.ts';
+import { createTestWorkflow } from './testing/fixtures.ts';
 import { prisma, resetDb } from './testing/testDb.ts';
 
 const WEB_ORIGIN = 'https://ledgerly.example';
@@ -46,6 +47,7 @@ function setup(options: { emailFails?: boolean } = {}) {
     prisma,
     auth,
     checkDb: () => prisma.$queryRaw`SELECT 1`,
+    workflow: createTestWorkflow().workflow,
   });
 
   const lastCode = () => {
@@ -99,6 +101,7 @@ describe('health endpoints', () => {
       checkDb: async () => {
         throw new Error('connection refused');
       },
+      workflow: createTestWorkflow().workflow,
     });
     expect((await request(app).get('/readyz')).status).toBe(503);
   });

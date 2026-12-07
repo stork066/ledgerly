@@ -15,6 +15,8 @@ import type { ReceiptOcr } from './receipts/ocr.ts';
 import type { ReceiptStorage } from './receipts/storage.ts';
 import { meRoutes } from './routes/me.ts';
 import { reportRoutes } from './routes/reports.ts';
+import { webhookRoutes } from './routes/webhooks.ts';
+import type { Workflow } from './workflow/service.ts';
 
 export interface AppDeps {
   logger: Logger;
@@ -27,6 +29,9 @@ export interface AppDeps {
   // Receipt storage and OCR are optional so the API still serves everything else without them.
   receipts?: ReceiptStorage | null;
   ocr?: ReceiptOcr | null;
+  workflow: Workflow;
+  // Shared HMAC secret for n8n callbacks; null disables the callback endpoint.
+  aiWebhookSecret?: string | null;
   now?: () => Date;
 }
 
@@ -72,13 +77,26 @@ export function createApp(deps: AppDeps): Express {
     }),
   );
   app.use('/api', limiter(300, 60_000));
-  app.use(express.json({ limit: '100kb' }));
+  app.use(
+    express.json({
+      limit: '100kb',
+      verify: (req, _res, buf) => {
+        if (req.url?.startsWith('/api/webhooks/')) (req as express.Request).rawBody = buf;
+      },
+    }),
+  );
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
 
   const requireSession = authenticate(deps.auth);
+  const now = deps.now ?? (() => new Date());
+
+  app.use(
+    '/api/webhooks',
+    webhookRoutes({ workflow: deps.workflow, secret: deps.aiWebhookSecret ?? null, now }),
+  );
 
   // Sign-in endpoints are public, so they get a much tighter per-IP limit against guessing.
   app.use('/api/auth', limiter(30, 15 * 60_000), authRoutes(deps.auth, requireSession));
@@ -92,7 +110,8 @@ export function createApp(deps: AppDeps): Express {
       prisma: deps.prisma,
       receipts: deps.receipts ?? null,
       ocr: deps.ocr ?? null,
-      now: deps.now ?? (() => new Date()),
+      workflow: deps.workflow,
+      now,
     }),
   );
 

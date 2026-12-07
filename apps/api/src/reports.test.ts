@@ -12,7 +12,13 @@ import {
 import { createApp } from './app.ts';
 import { createAuthService } from './auth/authService.ts';
 import type { ReceiptOcr } from './receipts/ocr.ts';
-import { createMemoryStorage, createUser, JPEG_BYTES, PDF_BYTES } from './testing/fixtures.ts';
+import {
+  createMemoryStorage,
+  createTestWorkflow,
+  createUser,
+  JPEG_BYTES,
+  PDF_BYTES,
+} from './testing/fixtures.ts';
 import { prisma, resetDb } from './testing/testDb.ts';
 
 const logger = pino({ level: 'silent' });
@@ -38,6 +44,7 @@ function setup(options: { ocr?: ReceiptOcr | null; withStorage?: boolean } = {})
     prisma,
     auth: createAuthService({ prisma, email: { send: async () => {} } }),
     checkDb: async () => {},
+    workflow: createTestWorkflow().workflow,
     receipts: options.withStorage === false ? null : memory.storage,
     ocr: options.ocr === undefined ? { analyze: async () => OCR_RESULT } : options.ocr,
   });

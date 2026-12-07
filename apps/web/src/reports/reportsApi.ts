@@ -6,30 +6,40 @@ import {
   reportDetailSchema,
   reportListResponseSchema,
   type CreateReportRequest,
+  type DecisionRequest,
   type LineItemInput,
   type Receipt,
   type ReportDetail,
+  type ReportScope,
   type UpdateReportRequest,
 } from '@ledgerly/shared';
 import { api } from '@/lib/api';
 
 export const reportKeys = {
   all: ['reports'] as const,
-  list: () => ['reports', 'list'] as const,
+  list: (scope: ReportScope = 'mine') => ['reports', 'list', scope] as const,
+  lists: () => ['reports', 'list'] as const,
   detail: (id: string) => ['reports', 'detail', id] as const,
 };
 
-export function useReports() {
+export function useReports(scope: ReportScope = 'mine', options: { enabled?: boolean } = {}) {
   return useQuery({
-    queryKey: reportKeys.list(),
-    queryFn: async () => (await api('/api/reports', { schema: reportListResponseSchema })).reports,
+    queryKey: reportKeys.list(scope),
+    queryFn: async () =>
+      (await api(`/api/reports?scope=${scope}`, { schema: reportListResponseSchema })).reports,
+    enabled: options.enabled ?? true,
   });
 }
 
+// While the AI review runs, poll every 2 seconds so the verdict appears without a reload.
 export function useReport(id: string) {
   return useQuery({
     queryKey: reportKeys.detail(id),
     queryFn: () => api(`/api/reports/${id}`, { schema: reportDetailSchema }),
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === 'SUBMITTED' || status === 'AI_REVIEW' ? 2000 : false;
+    },
   });
 }
 
@@ -40,7 +50,7 @@ function useReportMutation<TVariables>(request: (variables: TVariables) => Promi
     mutationFn: request,
     onSuccess: (report) => {
       queryClient.setQueryData(reportKeys.detail(report.id), report);
-      void queryClient.invalidateQueries({ queryKey: reportKeys.list() });
+      void queryClient.invalidateQueries({ queryKey: reportKeys.lists() });
     },
   });
 }
@@ -80,6 +90,24 @@ export function useDeleteLineItem(reportId: string) {
       method: 'DELETE',
       schema: reportDetailSchema,
     }),
+  );
+}
+
+export function useSubmitReport(id: string) {
+  return useReportMutation(() =>
+    api(`/api/reports/${id}/submit`, { method: 'POST', schema: reportDetailSchema }),
+  );
+}
+
+export function useDecision(id: string) {
+  return useReportMutation((body: DecisionRequest) =>
+    api(`/api/reports/${id}/decision`, { method: 'POST', body, schema: reportDetailSchema }),
+  );
+}
+
+export function useReimburse(id: string) {
+  return useReportMutation(() =>
+    api(`/api/reports/${id}/reimburse`, { method: 'POST', schema: reportDetailSchema }),
   );
 }
 

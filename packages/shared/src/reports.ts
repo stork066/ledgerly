@@ -1,5 +1,12 @@
 import { z } from 'zod';
 import { MAX_AMOUNT_CENTS } from './money.ts';
+import {
+  aiReviewSchema,
+  aiVerdictSchema,
+  approvalSchema,
+  approvalStepSchema,
+  timelineEventSchema,
+} from './workflow.ts';
 
 export const REPORT_STATUSES = [
   'DRAFT',
@@ -265,6 +272,14 @@ export const reportSummarySchema = z.object({
   totalCents: z.int(),
   lineItemCount: z.int(),
   submitter: z.object({ id: z.uuid(), name: z.string() }),
+  // Latest AI review at a glance, for queues.
+  ai: z
+    .object({
+      status: z.enum(['PENDING', 'COMPLETED', 'UNAVAILABLE']),
+      riskScore: z.int().nullable(),
+      verdict: aiVerdictSchema.nullable(),
+    })
+    .nullable(),
   submittedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -278,8 +293,18 @@ export const reportDetailSchema = reportSummarySchema.extend({
   lineItems: z.array(lineItemSchema),
   // Receipts uploaded to the report but not attached to a line item yet.
   unattachedReceipts: z.array(receiptSchema),
+  // Latest AI review attempt; null until the report is first submitted.
+  aiReview: aiReviewSchema.nullable(),
+  approvals: z.array(approvalSchema),
+  timeline: z.array(timelineEventSchema),
   // Computed by the server for the UI; the server enforces the same rules on every request.
-  permissions: z.object({ canEdit: z.boolean() }),
+  permissions: z.object({
+    canEdit: z.boolean(),
+    canSubmit: z.boolean(),
+    // The approval step the viewer may decide right now, if any.
+    decisionStep: approvalStepSchema.nullable(),
+    canReimburse: z.boolean(),
+  }),
 });
 export type ReportDetail = z.infer<typeof reportDetailSchema>;
 

@@ -1,4 +1,5 @@
-import { LayoutDashboard, LogOut } from 'lucide-react';
+import { Banknote, ClipboardCheck, LayoutDashboard, LogOut } from 'lucide-react';
+import { hasAnyRole, type Role } from '@ledgerly/shared';
 import { NavLink, Outlet } from 'react-router';
 import { signOut } from '@/auth/authApi';
 import { Logo } from '@/components/Logo';
@@ -19,8 +20,12 @@ import { useMe } from '@/hooks/useMe';
 import { ApiRequestError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
-// Role-specific links (approvals, finance, admin) are added as those screens ship.
-const NAV_ITEMS = [{ to: '/', label: 'Dashboard', icon: LayoutDashboard }];
+// The server enforces the same roles; hiding links is only for a tidy UI.
+const NAV_ITEMS: { to: string; label: string; icon: typeof LayoutDashboard; roles?: Role[] }[] = [
+  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/approvals', label: 'Approvals', icon: ClipboardCheck, roles: ['Manager', 'Admin'] },
+  { to: '/finance', label: 'Finance', icon: Banknote, roles: ['Finance'] },
+];
 
 function initials(name: string): string {
   return name
@@ -93,7 +98,10 @@ function ProfileError({ error, onRetry }: { error: Error; onRetry: () => void })
 }
 
 export function AppShell() {
-  const { error, refetch } = useMe();
+  const { data: me, error, refetch } = useMe();
+  const navItems = NAV_ITEMS.filter(
+    (item) => !item.roles || (me && hasAnyRole(me.roles, item.roles)),
+  );
 
   return (
     <div className="flex min-h-svh bg-muted/40">
@@ -102,7 +110,7 @@ export function AppShell() {
           <Logo />
         </div>
         <nav className="flex flex-col gap-1 p-3" aria-label="Main">
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          {navItems.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
@@ -123,7 +131,29 @@ export function AppShell() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 items-center justify-between border-b bg-background px-4 md:justify-end md:px-6">
-          <Logo className="md:hidden" />
+          <div className="flex items-center gap-1 md:hidden">
+            <Logo />
+            {navItems.length > 1 && (
+              <nav className="ml-2 flex gap-1" aria-label="Main (mobile)">
+                {navItems.map(({ to, label, icon: Icon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end
+                    aria-label={label}
+                    className={({ isActive }) =>
+                      cn(
+                        'rounded-md p-2 text-muted-foreground hover:bg-muted',
+                        isActive && 'bg-muted text-foreground',
+                      )
+                    }
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
+                  </NavLink>
+                ))}
+              </nav>
+            )}
+          </div>
           <UserMenu />
         </header>
         <main className="flex-1 p-4 md:p-8">

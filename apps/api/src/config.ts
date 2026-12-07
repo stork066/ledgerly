@@ -35,6 +35,11 @@ const envSchema = z
     RECEIPTS_CONTAINER: z.string().min(3).default('receipts'),
     // Azure AI Document Intelligence endpoint for receipt OCR. Unset: no auto-fill.
     DOCUMENT_INTELLIGENCE_ENDPOINT: optional(z.url()),
+    // n8n review workflow. Unset: submissions skip the AI and go to the manager as "AI unavailable".
+    AI_REVIEW_WEBHOOK_URL: optional(z.url()),
+    // Shared HMAC-SHA256 secret for both directions (Key Vault secret ai-webhook-secret).
+    AI_WEBHOOK_SECRET: optional(z.string().min(32)),
+    AI_REVIEW_TIMEOUT_MS: z.coerce.number().int().min(5_000).default(60_000),
     GIT_SHA: z.string().default('dev'),
   })
   .refine(

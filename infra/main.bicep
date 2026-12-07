@@ -611,6 +611,8 @@ resource n8n 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'N8N_PROXY_HOPS', value: '1' }
             // Code nodes run in a task runner inside this container (no privileged sandbox needed).
             { name: 'N8N_RUNNERS_MODE', value: 'internal' }
+            // The Ledgerly nodes verify and sign HMACs with Node's crypto module.
+            { name: 'NODE_FUNCTION_ALLOW_BUILTIN', value: 'crypto' }
             { name: 'GENERIC_TIMEZONE', value: 'America/Chicago' }
             { name: 'N8N_DIAGNOSTICS_ENABLED', value: 'false' }
             { name: 'N8N_PERSONALIZATION_ENABLED', value: 'false' }
