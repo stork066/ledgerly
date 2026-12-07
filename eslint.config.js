@@ -16,6 +16,7 @@ export default defineConfig(
       'e2e/**/*.ts',
       'apps/web/vite.config.ts',
       '*.js',
+      'docs/**/*.mjs',
     ],
     languageOptions: { globals: globals.node },
   },
