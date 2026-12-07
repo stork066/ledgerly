@@ -20,6 +20,8 @@ export interface ReceiptStorage {
     maxBytes: number,
   ): Promise<{ sizeBytes: number; bytes?: Buffer } | null>;
   delete(blobPath: string): Promise<void>;
+  // Server-side upload; used only by the seed script.
+  upload(blobPath: string, bytes: Buffer, contentType: string): Promise<void>;
 }
 
 const KEY_LIFETIME_MS = 60 * 60_000;
@@ -57,6 +59,12 @@ function createStorage(
 
     async delete(blobPath) {
       await container.getBlobClient(blobPath).deleteIfExists();
+    },
+
+    async upload(blobPath, bytes, contentType) {
+      await container
+        .getBlockBlobClient(blobPath)
+        .uploadData(bytes, { blobHTTPHeaders: { blobContentType: contentType } });
     },
   };
 }

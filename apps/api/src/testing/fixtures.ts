@@ -52,6 +52,9 @@ export function createMemoryStorage() {
       blobs.delete(blobPath);
       deleted.push(blobPath);
     },
+    async upload(blobPath, bytes) {
+      blobs.set(blobPath, bytes);
+    },
   };
   return { storage, blobs, deleted };
 }

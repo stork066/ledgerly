@@ -58,3 +58,34 @@ export async function api<T = void>(path: string, options: RequestOptions<T> = {
   if (!options.schema) return undefined as T;
   return options.schema.parse(await response.json());
 }
+
+// Downloads a file the API generates (CSV export) and saves it with the server's file name.
+export async function apiDownload(path: string, fallbackName: string): Promise<void> {
+  const session = getSession();
+  const correlationId = crypto.randomUUID();
+  const response = await fetch(`${config.apiBaseUrl}${path}`, {
+    headers: {
+      'X-Correlation-Id': correlationId,
+      ...(session ? { Authorization: `Bearer ${session.token}` } : {}),
+    },
+  }).catch(() => {
+    throw new ApiRequestError(0, 'network_error', 'Could not reach Ledgerly', correlationId);
+  });
+  if (!response.ok) {
+    throw new ApiRequestError(
+      response.status,
+      'download_failed',
+      'The download failed',
+      correlationId,
+    );
+  }
+  const name =
+    /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ??
+    fallbackName;
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}

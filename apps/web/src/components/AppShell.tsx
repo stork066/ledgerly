@@ -1,4 +1,4 @@
-import { Banknote, ClipboardCheck, LayoutDashboard, LogOut } from 'lucide-react';
+import { Banknote, ClipboardCheck, LayoutDashboard, LogOut, Settings } from 'lucide-react';
 import { hasAnyRole, type Role } from '@ledgerly/shared';
 import { NavLink, Outlet } from 'react-router';
 import { signOut } from '@/auth/authApi';
@@ -25,6 +25,7 @@ const NAV_ITEMS: { to: string; label: string; icon: typeof LayoutDashboard; role
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/approvals', label: 'Approvals', icon: ClipboardCheck, roles: ['Manager', 'Admin'] },
   { to: '/finance', label: 'Finance', icon: Banknote, roles: ['Finance'] },
+  { to: '/admin', label: 'Admin', icon: Settings, roles: ['Admin'] },
 ];
 
 function initials(name: string): string {

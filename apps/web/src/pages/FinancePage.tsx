@@ -1,5 +1,8 @@
+import { Download } from 'lucide-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { formatCents, type ReportStatus } from '@ledgerly/shared';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Select,
@@ -8,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { apiDownload } from '@/lib/api';
 import { QueueTable } from '@/reports/QueueTable';
 import { useReports } from '@/reports/reportsApi';
 
@@ -27,6 +31,18 @@ export function FinancePage() {
   const current = VIEWS.find((v) => v.value === view) ?? VIEWS[0];
   const rows = data?.filter((report) => report.status === view);
   const count = (status: ReportStatus) => data?.filter((r) => r.status === status) ?? [];
+  const [downloading, setDownloading] = useState(false);
+
+  async function exportCsv() {
+    setDownloading(true);
+    try {
+      await apiDownload(`/api/exports/reports.csv?status=${view}`, 'ledgerly-expenses.csv');
+    } catch {
+      toast.error('Could not export the CSV. Please try again.');
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
@@ -57,18 +73,23 @@ export function FinancePage() {
             <CardTitle>{current?.label}</CardTitle>
             <CardDescription>Open a report to approve it or mark it reimbursed.</CardDescription>
           </div>
-          <Select value={view} onValueChange={(value) => setView(value as ReportStatus)}>
-            <SelectTrigger className="w-56" aria-label="Choose a queue">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {VIEWS.map((v) => (
-                <SelectItem key={v.value} value={v.value}>
-                  {v.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => void exportCsv()} disabled={downloading}>
+              <Download /> {downloading ? 'Exporting...' : 'Export CSV'}
+            </Button>
+            <Select value={view} onValueChange={(value) => setView(value as ReportStatus)}>
+              <SelectTrigger className="w-56" aria-label="Choose a queue">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {VIEWS.map((v) => (
+                  <SelectItem key={v.value} value={v.value}>
+                    {v.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </CardHeader>
         <CardContent>
           <QueueTable

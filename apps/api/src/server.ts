@@ -5,11 +5,7 @@ import { config } from './config.ts';
 import { createPrisma } from './db.ts';
 import { createAcsEmailSender, createConsoleEmailSender } from './email/emailSender.ts';
 import { createDocumentIntelligenceOcr } from './receipts/ocr.ts';
-import {
-  createAzureReceiptStorage,
-  createAzuriteReceiptStorage,
-  type ReceiptStorage,
-} from './receipts/storage.ts';
+import { receiptStorageFromConfig } from './receipts/fromConfig.ts';
 import { createHttpAiReviewer } from './workflow/aiReview.ts';
 import { createEmailNotifier } from './workflow/notify.ts';
 import { createWorkflow } from './workflow/service.ts';
@@ -22,20 +18,7 @@ const email =
     ? createAcsEmailSender(config.ACS_ENDPOINT, config.EMAIL_SENDER_ADDRESS)
     : createConsoleEmailSender(logger);
 
-async function receiptStorage(): Promise<ReceiptStorage | null> {
-  if (config.STORAGE_BLOB_ENDPOINT) {
-    return createAzureReceiptStorage(config.STORAGE_BLOB_ENDPOINT, config.RECEIPTS_CONTAINER);
-  }
-  if (config.NODE_ENV !== 'development') return null;
-  try {
-    return await createAzuriteReceiptStorage(config.RECEIPTS_CONTAINER, config.WEB_ORIGINS);
-  } catch (err) {
-    logger.warn({ err }, 'Azurite is not reachable (npm run db:up); receipt upload is disabled');
-    return null;
-  }
-}
-
-const receipts = await receiptStorage();
+const receipts = await receiptStorageFromConfig(logger);
 if (!receipts) logger.warn('receipt storage is not configured; receipt upload is disabled');
 
 const aiSecret = config.AI_WEBHOOK_SECRET ?? null;

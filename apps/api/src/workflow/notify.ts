@@ -29,6 +29,9 @@ const SUBMITTER_MESSAGES: Partial<Record<ReportStatus, { subject: string; intro:
   },
 };
 
+// Demo accounts use the reserved .example domain; sending there would only bounce.
+const deliverable = (address: string) => !address.toLowerCase().endsWith('.example');
+
 export function createEmailNotifier(deps: {
   prisma: PrismaClient;
   email: EmailSender;
@@ -60,7 +63,7 @@ export function createEmailNotifier(deps: {
 
         if (status === 'PENDING_MANAGER') {
           const manager = report.submitter.manager;
-          if (!manager?.roles.includes('Manager')) return;
+          if (!manager?.roles.includes('Manager') || !deliverable(manager.email)) return;
           await email.send(
             reportUpdateEmail(manager.email, {
               subject: `Expense report from ${report.submitter.name} needs your approval`,
@@ -73,7 +76,7 @@ export function createEmailNotifier(deps: {
         }
 
         const message = SUBMITTER_MESSAGES[status];
-        if (message) {
+        if (message && deliverable(report.submitter.email)) {
           await email.send(
             reportUpdateEmail(report.submitter.email, { ...message, reportLabel, url }),
           );

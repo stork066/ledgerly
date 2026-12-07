@@ -10,7 +10,13 @@ export default defineConfig(
   js.configs.recommended,
   tseslint.configs.recommended,
   {
-    files: ['apps/api/**/*.ts', 'packages/**/*.ts', 'apps/web/vite.config.ts', '*.js'],
+    files: [
+      'apps/api/**/*.ts',
+      'packages/**/*.ts',
+      'e2e/**/*.ts',
+      'apps/web/vite.config.ts',
+      '*.js',
+    ],
     languageOptions: { globals: globals.node },
   },
   {

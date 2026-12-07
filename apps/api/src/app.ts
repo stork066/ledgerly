@@ -4,12 +4,14 @@ import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import type { Logger } from 'pino';
 import type { AuthService } from './auth/authService.ts';
-import { authenticate } from './auth/middleware.ts';
+import { authenticate, requireRole } from './auth/middleware.ts';
 import type { PrismaClient } from './db.ts';
 import { HttpError, notFound } from './errors.ts';
 import { errorHandler } from './middleware/errorHandler.ts';
 import { requestContext } from './middleware/requestContext.ts';
+import { adminRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
+import { exportRoutes } from './routes/exports.ts';
 import { healthRoutes } from './routes/health.ts';
 import type { ReceiptOcr } from './receipts/ocr.ts';
 import type { ReceiptStorage } from './receipts/storage.ts';
@@ -34,6 +36,10 @@ export interface AppDeps {
   aiWebhookSecret?: string | null;
   now?: () => Date;
 }
+
+// Per IP. Generous enough for a room of people behind one network; the per-account lockout
+// (five wrong passwords) is what stops password guessing.
+export const AUTH_RATE_LIMIT = 100;
 
 function limiter(limit: number, windowMs: number) {
   return rateLimit({
@@ -72,7 +78,7 @@ export function createApp(deps: AppDeps): Express {
       origin: deps.webOrigins,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
       allowedHeaders: ['Authorization', 'Content-Type', 'X-Correlation-Id'],
-      exposedHeaders: ['X-Correlation-Id'],
+      exposedHeaders: ['X-Correlation-Id', 'Content-Disposition'],
       maxAge: 600,
     }),
   );
@@ -99,10 +105,16 @@ export function createApp(deps: AppDeps): Express {
   );
 
   // Sign-in endpoints are public, so they get a much tighter per-IP limit against guessing.
-  app.use('/api/auth', limiter(30, 15 * 60_000), authRoutes(deps.auth, requireSession));
+  app.use(
+    '/api/auth',
+    limiter(AUTH_RATE_LIMIT, 15 * 60_000),
+    authRoutes(deps.auth, requireSession),
+  );
 
   // Everything else under /api requires a valid session.
   app.use('/api/me', requireSession, meRoutes(deps.prisma));
+  app.use('/api/admin', requireSession, requireRole('Admin'), adminRoutes(deps.prisma));
+  app.use('/api/exports', requireSession, requireRole('Finance'), exportRoutes(deps.prisma));
   app.use(
     '/api/reports',
     requireSession,

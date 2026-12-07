@@ -10,7 +10,8 @@
     "typecheck": "prisma generate && tsc --noEmit",
     "test": "prisma generate && vitest run",
     "migrate:dev": "prisma migrate dev",
-    "migrate:deploy": "prisma migrate deploy"
+    "migrate:deploy": "prisma migrate deploy",
+    "seed": "tsx src/seed.ts"
   },
   "dependencies": {
     "@azure/communication-email": "^1.1.0",

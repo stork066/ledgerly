@@ -57,20 +57,33 @@ Email and password, with the email address verified by a 6-digit emailed code.
 
 API (`apps/api/.env` locally, Container App settings in Azure):
 
-| Variable                                | Purpose                                                                                  |
-| --------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                          | Postgres connection string. In Azure it is a Key Vault reference, never a plain setting. |
-| `ACS_ENDPOINT`, `EMAIL_SENDER_ADDRESS`  | Azure Communication Services email. Empty locally (codes go to the API log).             |
-| `BOOTSTRAP_ADMIN_EMAIL`                 | Whoever signs up with this address becomes the first Admin                               |
-| `WEB_ORIGINS`                           | Comma-separated origins allowed by CORS                                                  |
-| `APPLICATIONINSIGHTS_CONNECTION_STRING` | Enables telemetry when set                                                               |
-| `PORT`, `LOG_LEVEL`, `NODE_ENV`         | Standard runtime settings                                                                |
+| Variable                                      | Purpose                                                                                                        |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                | Postgres connection string. In Azure it is a Key Vault reference, never a plain setting.                       |
+| `ACS_ENDPOINT`, `EMAIL_SENDER_ADDRESS`        | Azure Communication Services email. Empty locally (codes go to the API log).                                   |
+| `BOOTSTRAP_ADMIN_EMAIL`                       | Whoever signs up with this address becomes the first Admin                                                     |
+| `WEB_ORIGINS`                                 | Comma-separated origins allowed by CORS                                                                        |
+| `APPLICATIONINSIGHTS_CONNECTION_STRING`       | Enables telemetry when set                                                                                     |
+| `STORAGE_BLOB_ENDPOINT`, `RECEIPTS_CONTAINER` | Receipt Blob Storage (managed identity). Unset locally: Azurite                                                |
+| `DOCUMENT_INTELLIGENCE_ENDPOINT`              | Receipt OCR. Unset: receipts save without auto-fill                                                            |
+| `AI_REVIEW_WEBHOOK_URL`, `AI_WEBHOOK_SECRET`  | n8n review webhook and the shared HMAC secret. Unset: submissions go to the manager as "AI review unavailable" |
+| `AI_REVIEW_TIMEOUT_MS`                        | How long to wait for the n8n callback (default 60000)                                                          |
+| `PORT`, `LOG_LEVEL`, `NODE_ENV`               | Standard runtime settings                                                                                      |
 
 Web (`apps/web/.env.local` locally, a build-time value in CI). Not a secret:
 
 | Variable            | Purpose                                                   |
 | ------------------- | --------------------------------------------------------- |
 | `VITE_API_BASE_URL` | API origin; also written into the Content-Security-Policy |
+
+## Demo data and the end-to-end test
+
+```bash
+SEED_PASSWORD='choose-a-12+-char-password' npm run seed   # 5 demo accounts, 15 reports
+E2E_PASSWORD='the same password' npm run e2e               # the demo script in a real browser
+```
+
+The seed creates Avery Chen (Admin, Manager), Jordan Patel (Manager), Dana Brooks and Sam Rivera (Employees) and Riley Morgan (Finance), all `@ledgerly.example`. Re-running it only resets their password; reports are created once. Without `SEED_PASSWORD` it generates one and prints it once. Seeding production and running the test against the live site: `docs/runbook.md`.
 
 ## Deploying
 

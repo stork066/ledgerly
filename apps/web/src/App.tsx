@@ -5,6 +5,7 @@ import { useSession } from '@/auth/session';
 import { AppShell } from '@/components/AppShell';
 import { Toaster } from '@/components/ui/sonner';
 import { queryClient } from '@/lib/queryClient';
+import { AdminPage } from '@/pages/AdminPage';
 import { ApprovalsPage } from '@/pages/ApprovalsPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { FinancePage } from '@/pages/FinancePage';
@@ -47,6 +48,7 @@ function SignedInRoutes() {
         <Route path="/reports/:reportId" element={<ReportPage />} />
         <Route path="/approvals" element={<ApprovalsPage />} />
         <Route path="/finance" element={<FinancePage />} />
+        <Route path="/admin" element={<AdminPage />} />
         {SIGNED_OUT_PATHS.map((path) => (
           <Route key={path} path={path} element={<Navigate to="/" replace />} />
         ))}

@@ -22,6 +22,7 @@ RUN npm ci --omit=dev --workspace @ledgerly/shared --workspace @ledgerly/api && 
 COPY --from=build /app/packages/shared/dist packages/shared/dist
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY apps/api/prisma apps/api/prisma
+COPY apps/api/seed apps/api/seed
 COPY apps/api/prisma.config.ts apps/api/docker-entrypoint.sh apps/api/
 
 ARG GIT_SHA=dev

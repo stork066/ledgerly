@@ -3,7 +3,7 @@ import { pino } from 'pino';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { meResponseSchema, ROLES, sessionResponseSchema } from '@ledgerly/shared';
-import { createApp } from './app.ts';
+import { AUTH_RATE_LIMIT, createApp } from './app.ts';
 import {
   createAuthService,
   EMAIL_CODE_COOLDOWN_MS,
@@ -361,7 +361,8 @@ describe('abuse protection', () => {
   it('rate-limits the public auth endpoints per client', async () => {
     const t = setup();
     let last = 0;
-    for (let i = 0; i < 31; i++) last = (await t.login('nobody@ledgerly.example')).status;
+    for (let i = 0; i <= AUTH_RATE_LIMIT; i++)
+      last = (await t.login('nobody@ledgerly.example')).status;
     expect(last).toBe(429);
   });
 
