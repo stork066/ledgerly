@@ -17,7 +17,7 @@ export class ApiRequestError extends Error {
 }
 
 interface RequestOptions<T> {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   // Validates the response body. Omit for endpoints whose body is not used.
   schema?: z.ZodType<T>;

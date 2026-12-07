@@ -11,7 +11,10 @@ import { errorHandler } from './middleware/errorHandler.ts';
 import { requestContext } from './middleware/requestContext.ts';
 import { authRoutes } from './routes/auth.ts';
 import { healthRoutes } from './routes/health.ts';
+import type { ReceiptOcr } from './receipts/ocr.ts';
+import type { ReceiptStorage } from './receipts/storage.ts';
 import { meRoutes } from './routes/me.ts';
+import { reportRoutes } from './routes/reports.ts';
 
 export interface AppDeps {
   logger: Logger;
@@ -21,6 +24,10 @@ export interface AppDeps {
   prisma: PrismaClient;
   auth: AuthService;
   checkDb: () => Promise<unknown>;
+  // Receipt storage and OCR are optional so the API still serves everything else without them.
+  receipts?: ReceiptStorage | null;
+  ocr?: ReceiptOcr | null;
+  now?: () => Date;
 }
 
 function limiter(limit: number, windowMs: number) {
@@ -78,6 +85,16 @@ export function createApp(deps: AppDeps): Express {
 
   // Everything else under /api requires a valid session.
   app.use('/api/me', requireSession, meRoutes(deps.prisma));
+  app.use(
+    '/api/reports',
+    requireSession,
+    reportRoutes({
+      prisma: deps.prisma,
+      receipts: deps.receipts ?? null,
+      ocr: deps.ocr ?? null,
+      now: deps.now ?? (() => new Date()),
+    }),
+  );
 
   app.use(() => {
     throw notFound();

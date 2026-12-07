@@ -66,6 +66,8 @@ echo "==> Web app"
 API_URL=$(output apiUrl)
 WEB_URL=$(output webUrl)
 export VITE_API_BASE_URL="$API_URL"
+VITE_RECEIPTS_ORIGIN=$(output storageBlobOrigin)
+export VITE_RECEIPTS_ORIGIN
 npm run build -w @ledgerly/shared
 npm run build -w @ledgerly/web
 

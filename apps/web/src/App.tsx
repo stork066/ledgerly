@@ -7,8 +7,10 @@ import { Toaster } from '@/components/ui/sonner';
 import { queryClient } from '@/lib/queryClient';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
+import { NewReportPage } from '@/pages/NewReportPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { RegisterPage } from '@/pages/RegisterPage';
+import { ReportPage } from '@/pages/ReportPage';
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { SignInPage } from '@/pages/SignInPage';
 import { VerifyEmailPage } from '@/pages/VerifyEmailPage';
@@ -39,6 +41,8 @@ function SignedInRoutes() {
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<DashboardPage />} />
+        <Route path="/reports/new" element={<NewReportPage />} />
+        <Route path="/reports/:reportId" element={<ReportPage />} />
         {SIGNED_OUT_PATHS.map((path) => (
           <Route key={path} path={path} element={<Navigate to="/" replace />} />
         ))}

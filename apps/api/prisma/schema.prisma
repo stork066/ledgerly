@@ -135,6 +135,7 @@ model ExpenseReport {
   updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
 
   lineItems   LineItem[]
+  receipts    Receipt[]
   aiReviews   AIReview[]
   approvals   Approval[]
   auditEvents AuditEvent[]
@@ -153,6 +154,9 @@ model LineItem {
   amountCents Int
   taxCents    Int?
   description String?
+  // Category-specific fields the policy check reads (city, nights, attendees...); validated by
+  // lineItemDetailsSchemas in @ledgerly/shared.
+  details     Json            @default("{}")
   createdAt   DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
 
@@ -161,17 +165,24 @@ model LineItem {
   @@index([reportId])
 }
 
+// Uploaded to a report first (so OCR can fill in the form), then attached to one line item.
 model Receipt {
-  id            String   @id @default(uuid()) @db.Uuid
-  lineItemId    String   @unique @db.Uuid
-  lineItem      LineItem @relation(fields: [lineItemId], references: [id], onDelete: Cascade)
+  id            String        @id @default(uuid()) @db.Uuid
+  reportId      String        @db.Uuid
+  report        ExpenseReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  lineItemId    String?       @unique @db.Uuid
+  lineItem      LineItem?     @relation(fields: [lineItemId], references: [id], onDelete: SetNull)
   // Path inside the private receipts container; never a public URL.
-  blobPath      String
+  blobPath      String        @unique
+  fileName      String
+  // Detected from the file's first bytes, not taken from the browser.
   contentType   String
   sizeBytes     Int
   ocrJson       Json?
   ocrConfidence Float?
-  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([reportId])
 }
 
 model AIReview {

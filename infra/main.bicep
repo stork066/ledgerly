@@ -444,6 +444,10 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = if (!empty(apiImage)) {
               value: 'DoNotReply@${emailService::managedDomain.properties.mailFromSenderDomain}'
             }
             { name: 'BOOTSTRAP_ADMIN_EMAIL', value: bootstrapAdminEmail }
+            // Receipts and OCR, both reached with the managed identity (no keys).
+            { name: 'STORAGE_BLOB_ENDPOINT', value: storage.properties.primaryEndpoints.blob }
+            { name: 'RECEIPTS_CONTAINER', value: storage::blobService::receipts.name }
+            { name: 'DOCUMENT_INTELLIGENCE_ENDPOINT', value: documentIntelligence.properties.endpoint }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsights.properties.ConnectionString }
             { name: 'OTEL_SERVICE_NAME', value: '${appName}-api' }
             // Tells the Azure SDK which managed identity to use.
@@ -468,6 +472,8 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = if (!empty(apiImage)) {
     apiAcrPull
     apiKeyVaultSecretsUser
     apiEmailSender
+    apiStorageBlobData
+    apiCognitiveServicesUser
     postgres::database
     postgres::allowAzureServices
   ]
@@ -485,4 +491,6 @@ output registryName string = registry.name
 output registryLoginServer string = registry.properties.loginServer
 output keyVaultName string = keyVault.name
 output githubIdentityClientId string = empty(githubRepository) ? '' : githubIdentity!.properties.clientId
+// Origin only (no trailing slash): the web build adds it to its CSP for receipt upload and viewing.
+output storageBlobOrigin string = 'https://${storage.name}.blob.${environment().suffixes.storage}'
 output emailSenderAddress string = 'DoNotReply@${emailService::managedDomain.properties.mailFromSenderDomain}'

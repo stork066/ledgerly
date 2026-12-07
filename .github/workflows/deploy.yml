@@ -46,7 +46,7 @@ jobs:
             az deployment group show -g "$RESOURCE_GROUP" -n "$DEPLOYMENT_NAME" \
               --query "properties.outputs.$1.value" -o tsv
           }
-          for name in registryName registryLoginServer containerAppName staticWebAppName apiUrl; do
+          for name in registryName registryLoginServer containerAppName staticWebAppName apiUrl storageBlobOrigin; do
             echo "$name=$(read_output "$name")" >> "$GITHUB_OUTPUT"
           done
           echo "tag=$(git rev-parse --short HEAD)-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
@@ -90,6 +90,7 @@ jobs:
         run: npm run build -w @ledgerly/shared && npm run build -w @ledgerly/web
         env:
           VITE_API_BASE_URL: ${{ steps.infra.outputs.apiUrl }}
+          VITE_RECEIPTS_ORIGIN: ${{ steps.infra.outputs.storageBlobOrigin }}
 
       - name: Get Static Web App deployment token
         id: swa

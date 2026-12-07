@@ -55,6 +55,9 @@ function UserMenu() {
         <DropdownMenuLabel className="flex flex-col gap-1">
           <span className="font-medium text-foreground">{me.name}</span>
           <span className="truncate text-xs font-normal text-muted-foreground">{me.email}</span>
+          <span className="text-xs font-normal text-muted-foreground">
+            Manager: {me.manager?.name ?? 'Not assigned'}
+          </span>
           <span className="mt-1 flex flex-wrap gap-1">
             {me.roles.map((role) => (
               <Badge key={role} variant="secondary">

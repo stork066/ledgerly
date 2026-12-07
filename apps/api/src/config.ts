@@ -29,6 +29,12 @@ const envSchema = z
     EMAIL_SENDER_ADDRESS: optional(z.string().min(3)),
     // The account that registers with this email becomes the first Admin.
     BOOTSTRAP_ADMIN_EMAIL: optional(emailSchema),
+    // Receipt blob storage. In Azure: the account's blob endpoint, used with the managed identity.
+    // Unset in development: Azurite from docker-compose. Unset in production: uploads are disabled.
+    STORAGE_BLOB_ENDPOINT: optional(z.url()),
+    RECEIPTS_CONTAINER: z.string().min(3).default('receipts'),
+    // Azure AI Document Intelligence endpoint for receipt OCR. Unset: no auto-fill.
+    DOCUMENT_INTELLIGENCE_ENDPOINT: optional(z.url()),
     GIT_SHA: z.string().default('dev'),
   })
   .refine(
