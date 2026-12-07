@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { Logger } from 'pino';
 import type { ReportStatus } from '@ledgerly/shared';
@@ -165,6 +165,7 @@ async function createDraft(
         fileName: `${item.receipt}.png`,
         contentType: 'image/png',
         sizeBytes: bytes.length,
+        contentSha256: createHash('sha256').update(bytes).digest('hex'),
       },
     });
   }

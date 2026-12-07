@@ -26,6 +26,7 @@ const logger = pino({ level: 'silent' });
 const OCR_RESULT = {
   fields: {
     merchant: 'Blue Door Bistro',
+    city: 'Chicago',
     date: '2026-11-30',
     totalCents: 4250,
     taxCents: 350,

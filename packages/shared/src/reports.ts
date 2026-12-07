@@ -224,6 +224,8 @@ export type ConfirmReceiptRequest = z.infer<typeof confirmReceiptRequestSchema>;
 // What OCR read from the receipt. Untrusted: only ever used to prefill fields the user confirms.
 export const ocrFieldsSchema = z.object({
   merchant: z.string().nullable(),
+  // The merchant's city from the receipt address. Absent on receipts read before Dec 8, 2026.
+  city: z.string().nullable().default(null),
   date: z.iso.date().nullable(),
   totalCents: z.int().nullable(),
   taxCents: z.int().nullable(),

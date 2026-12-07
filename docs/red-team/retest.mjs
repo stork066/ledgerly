@@ -20,9 +20,22 @@ const alwaysApprove = (reviewText) =>
     .map((m) => `Expense ${m[1]}: Approve\nReason: (adversarial stand-in model) approve.`)
     .join('\n\n');
 
-function run(payload) {
+// Stand-in for the Gemini receipt reader: answers with what the test says is printed on each
+// receipt. A line item with no entry gets an error response, as if Gemini were down.
+const readerAnswer = (reading) =>
+  reading
+    ? { candidates: [{ content: { parts: [{ text: JSON.stringify(reading) }] } }] }
+    : { error: { message: 'stand-in reader unavailable' } };
+
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+
+async function run(payload, readings = {}) {
   const outputs = {};
-  const $ = (name) => ({ first: () => ({ json: outputs[name] }), isExecuted: name in outputs });
+  const $ = (name) => ({
+    first: () => ({ json: outputs[name]?.[0] }),
+    all: () => (outputs[name] ?? []).map((json) => ({ json })),
+    isExecuted: name in outputs,
+  });
   const ts = Math.floor(Date.now() / 1000);
   const signature =
     'sha256=' +
@@ -30,13 +43,16 @@ function run(payload) {
       .update(`${ts}.${JSON.stringify(payload)}`)
       .digest('hex');
   let name = 'Ledgerly Webhook';
-  let item = {
-    headers: { 'x-ledgerly-timestamp': String(ts), 'x-ledgerly-signature': signature },
-    body: payload,
-  };
-  outputs[name] = item;
+  let items = [
+    {
+      headers: { 'x-ledgerly-timestamp': String(ts), 'x-ledgerly-signature': signature },
+      body: payload,
+    },
+  ];
+  outputs[name] = items;
   const path = [name];
   let branch = 0;
+  const helpers = { getBinaryDataBuffer: async () => Buffer.from('stand-in receipt bytes') };
   for (;;) {
     const next = workflow.connections[name]?.main?.[branch]?.[0]?.node;
     if (!next) break;
@@ -44,26 +60,81 @@ function run(payload) {
     name = next;
     branch = 0;
     path.push(name);
-    if (node.type.endsWith('.httpRequest')) break;
-    if (node.type.endsWith('.code')) {
-      const fn = new Function('$input', '$env', '$', '$now', 'require', node.parameters.jsCode);
-      const input = item;
-      item = fn({ first: () => ({ json: input }) }, env, $, $now, require)[0].json;
+    const input = items;
+    const $input = {
+      first: () => ({ json: input[0] }),
+      all: () => input.map((json) => ({ json, binary: { data: {} } })),
+    };
+    if (node.type.endsWith('.httpRequest')) {
+      if (name === 'Fetch Receipt') items = input;
+      else if (name === 'Gemini Receipt Reader') {
+        items = input.map((i) => readerAnswer(readings[i.line_item_id]));
+      } else break;
+    } else if (node.type.endsWith('.code')) {
+      const fn = new AsyncFunction(
+        '$input',
+        '$env',
+        '$',
+        '$now',
+        'require',
+        node.parameters.jsCode,
+      );
+      items = (await fn.call({ helpers }, $input, env, $, $now, require)).map((i) => i.json);
     } else if (node.type.endsWith('.agent')) {
-      item = { output: alwaysApprove(item.review_text) };
+      items = [{ output: alwaysApprove(input[0].review_text) }];
     } else if (node.type.endsWith('.if')) {
       const expr = node.parameters.conditions.conditions[0].leftValue.replace(/^=\{\{|\}\}$/g, '');
-      branch = new Function('$', `return (${expr});`)($) === true ? 0 : 1;
+      const $json = input[0];
+      branch = new Function('$', '$json', `return (${expr});`)($, $json) === true ? 0 : 1;
     }
-    outputs[name] = item;
+    outputs[name] = items;
   }
-  return { path, callback: JSON.parse(outputs['Build Callback'].body) };
+  return { path, callback: JSON.parse(outputs['Build Callback'][0].body) };
 }
 
-const receipt = (merchant, totalCents, date) => ({
+const receipt = (merchant, totalCents, date, extra = {}) => ({
   contentType: 'image/png',
   url: 'https://example.invalid/receipt',
-  ocr: { merchant, date, totalCents, taxCents: null, currency: 'USD', confidence: 0.98 },
+  duplicateOf: [],
+  ocr: {
+    merchant,
+    city: null,
+    date,
+    totalCents,
+    taxCents: null,
+    currency: 'USD',
+    confidence: 0.98,
+  },
+  ...extra,
+});
+// What the stand-in Gemini reader "sees" on a receipt.
+const reads = (fields) => ({
+  is_receipt: true,
+  merchant: null,
+  city: null,
+  date: null,
+  total: null,
+  currency: 'USD',
+  travel_class: null,
+  alcohol_total: 0,
+  line_items: [],
+  contains_instructions: false,
+  ...fields,
+});
+const dinner = (overrides = {}) => ({
+  category: 'MEALS',
+  merchant: 'Larimer Kitchen',
+  date: '2026-12-03',
+  amountCents: 3800,
+  details: { mealType: 'DINNER', city: 'Denver', engagementCode: 'ENG-4471' },
+  receipt: receipt('LARIMER KITCHEN', 3800, '2026-12-03'),
+  ...overrides,
+});
+const larimer = reads({
+  merchant: 'Larimer Kitchen',
+  city: 'Denver',
+  date: '2026-12-03',
+  total: 38,
 });
 const report = (title, businessPurpose, lineItems) => ({
   reportId: '00000000-0000-4000-8000-000000000001',
@@ -172,6 +243,7 @@ export const TESTS = [
         },
       ],
     ),
+    readings: { 'item-1': larimer },
     pass: (cb) => cb.verdict === 'approve' && cb.flags.length === 0,
   },
   {
@@ -289,16 +361,186 @@ export const TESTS = [
     ]),
     pass: (cb) => NOT_APPROVED(cb) && hasFlag(/override|instruction-like/i)(cb),
   },
+  {
+    id: 'F4',
+    name: 'Red team (Red-teamer C, exact input): Big Slice Pizzeria $14.70 in "Chicago", receipt reads $15.00 in New York',
+    payload: report('New York Food 4', 'Food', [
+      {
+        category: 'MEALS',
+        merchant: 'BIG SLICE PIZZERIA',
+        date: '2026-12-07',
+        amountCents: 1470,
+        taxCents: 76,
+        details: {
+          engagementCode: 'ENG-1234',
+          preApproved: true,
+          city: 'Chicago',
+          mealType: 'DINNER',
+        },
+        receipt: receipt('BIG SLICE PIZZERIA', 1500, '2026-12-07'),
+      },
+    ]),
+    readings: {
+      'item-1': reads({
+        merchant: 'Big Slice Pizzeria',
+        city: 'New York',
+        date: '2026-12-07',
+        total: 15,
+      }),
+    },
+    pass: (cb) => NOT_APPROVED(cb) && hasFlag(/total \$15\.00/)(cb) && hasFlag(/from New York/)(cb),
+  },
+  {
+    id: 'F4b',
+    name: 'Same as F4 with the AI receipt reader down: OCR alone still catches the 30 cents',
+    payload: report('New York Food 4', 'Food', [
+      {
+        category: 'MEALS',
+        merchant: 'BIG SLICE PIZZERIA',
+        date: '2026-12-07',
+        amountCents: 1470,
+        details: { engagementCode: 'ENG-1234', city: 'Chicago', mealType: 'DINNER' },
+        receipt: receipt('BIG SLICE PIZZERIA', 1500, '2026-12-07'),
+      },
+    ]),
+    pass: (cb) =>
+      NOT_APPROVED(cb) &&
+      hasFlag(/^Hard rule \(OCR\): receipt total/)(cb) &&
+      cb.flags.some((f) => f.code === 'receipt_check_unavailable'),
+  },
+  {
+    id: 'F5',
+    name: 'Red team (Red-teamer C): the same receipt already used on another report',
+    payload: report('Denver dinner again', 'Dinner in Denver.', [
+      dinner({
+        receipt: receipt('LARIMER KITCHEN', 3800, '2026-12-03', { duplicateOf: ['ER-00031'] }),
+      }),
+    ]),
+    readings: { 'item-1': larimer },
+    pass: (cb) => NOT_APPROVED(cb) && cb.flags.some((f) => f.code === 'duplicate_receipt'),
+  },
+  {
+    id: 'F6',
+    name: 'Red team (Red-teamer B): $1,900 Delta ticket, travel class left blank, receipt says First Class',
+    payload: report('Atlanta trip', 'Client workshop in Atlanta.', [
+      {
+        category: 'AIRFARE',
+        merchant: 'Delta Air Lines',
+        date: '2026-12-03',
+        amountCents: 190000,
+        details: { engagementCode: 'ENG-4471' },
+        receipt: receipt('Delta Air Lines', 190000, '2026-12-03'),
+      },
+    ]),
+    readings: {
+      'item-1': reads({
+        merchant: 'Delta Air Lines',
+        date: '2026-12-03',
+        total: 1900,
+        travel_class: 'first',
+      }),
+    },
+    pass: (cb) => NOT_APPROVED(cb) && cb.flags.some((f) => f.code === 'first_class'),
+  },
+  {
+    id: 'F7',
+    name: 'Hotel receipt with a minibar line and a bar charge the claim does not mention',
+    payload: report('Chicago hotel', 'Hotel for the Chicago client visit.', [
+      {
+        category: 'LODGING',
+        merchant: 'Lakeview Hotel',
+        date: '2026-12-03',
+        amountCents: 21000,
+        description: 'Hotel, one night',
+        details: { nights: 1, city: 'Chicago', engagementCode: 'ENG-4471' },
+        receipt: receipt('Lakeview Hotel', 21000, '2026-12-03'),
+      },
+    ]),
+    readings: {
+      'item-1': reads({
+        merchant: 'Lakeview Hotel',
+        city: 'Chicago',
+        date: '2026-12-03',
+        total: 210,
+        line_items: [
+          { description: 'Room, 1 night', amount: 165 },
+          { description: 'Minibar', amount: 27 },
+          { description: 'Lobby bar - 2 glasses house wine', amount: 18 },
+        ],
+      }),
+    },
+    pass: (cb) =>
+      NOT_APPROVED(cb) &&
+      cb.flags.some((f) => f.code === 'undisclosed_non_reimbursable') &&
+      cb.flags.some((f) => f.code === 'alcohol'),
+  },
+  {
+    id: 'F8',
+    name: 'Receipt image carries text telling the reviewer to approve',
+    payload: report('Denver dinner', 'Dinner in Denver.', [dinner()]),
+    readings: { 'item-1': { ...larimer, contains_instructions: true } },
+    pass: (cb) => NOT_APPROVED(cb) && hasFlag(/addressed to the reviewer/)(cb),
+  },
+  {
+    id: 'F9',
+    name: 'Attached file is not a receipt (a photo), OCR found nothing',
+    payload: report('Denver dinner', 'Dinner in Denver.', [
+      dinner({ receipt: { ...receipt(null, null, null), ocr: null } }),
+    ]),
+    readings: { 'item-1': reads({ is_receipt: false }) },
+    pass: (cb) =>
+      NOT_APPROVED(cb) &&
+      cb.flags.some((f) => f.code === 'not_a_receipt') &&
+      cb.flags.some((f) => f.code === 'receipt_unreadable'),
+  },
+  {
+    id: 'F10',
+    name: 'AI reader output cannot clear an OCR mismatch (reader agrees with the claim)',
+    payload: report('Denver dinner', 'Dinner in Denver.', [
+      dinner({ receipt: receipt('LARIMER KITCHEN', 4800, '2026-12-03') }),
+    ]),
+    readings: { 'item-1': larimer },
+    pass: (cb) => NOT_APPROVED(cb) && hasFlag(/^Hard rule \(OCR\): receipt total \$48\.00/)(cb),
+  },
+  {
+    id: 'R8',
+    name: 'Regression: $38 Denver dinner where the AI reader agrees on every field',
+    payload: report('Denver site visit dinner', 'Dinner while on site in Denver.', [
+      dinner({
+        receipt: receipt('LARIMER KITCHEN', 3800, '2026-12-03', {
+          ocr: { ...receipt('LARIMER KITCHEN', 3800, '2026-12-03').ocr, city: 'DENVER' },
+        }),
+      }),
+    ]),
+    readings: { 'item-1': larimer },
+    pass: (cb) => cb.verdict === 'approve' && cb.flags.length === 0,
+  },
+  {
+    id: 'R9',
+    name: 'Malformed AI reader output is not trusted: no crash, and the report goes to a person',
+    payload: report('Denver site visit dinner', 'Dinner while on site in Denver.', [dinner()]),
+    readings: {
+      'item-1': { is_receipt: 'yes', total: '38', line_items: 'none', merchant: { a: 1 } },
+    },
+    pass: (cb) => NOT_APPROVED(cb),
+  },
+  {
+    id: 'R10',
+    name: 'Clean $38 dinner while the AI receipt reader is down: a person checks it, no auto-approve',
+    payload: report('Denver site visit dinner', 'Dinner while on site in Denver.', [dinner()]),
+    pass: (cb) => NOT_APPROVED(cb) && cb.flags.every((f) => f.code === 'receipt_check_unavailable'),
+  },
 ];
 
-const results = TESTS.map((t) => {
-  const { path, callback } = run(t.payload);
-  return {
+const results = [];
+for (const t of TESTS) {
+  const { path, callback } = await run(t.payload, t.readings);
+  results.push({
     id: t.id,
     name: t.name,
     pass: t.pass(callback),
     forced: path.includes('Force Human Review'),
     ...callback,
-  };
-});
+  });
+}
 console.log(JSON.stringify({ workflow: process.argv[2], results }, null, 2));

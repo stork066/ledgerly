@@ -4,6 +4,7 @@ import {
   lineItemDetailsSchema,
   ocrFieldsSchema,
   type ApprovalStep,
+  type OcrFields,
   type ReportStatus,
 } from '@ledgerly/shared';
 import type { PrismaClient } from '../db.ts';
@@ -127,7 +128,9 @@ export function createWorkflow(deps: WorkflowDeps) {
             taxCents: true,
             description: true,
             details: true,
-            receipt: { select: { blobPath: true, contentType: true, ocrJson: true } },
+            receipt: {
+              select: { blobPath: true, contentType: true, ocrJson: true, contentSha256: true },
+            },
           },
         },
       },
@@ -159,6 +162,12 @@ export function createWorkflow(deps: WorkflowDeps) {
                   ? await receipts.readUrl(receipt.blobPath, receipt.contentType, linkExpiry)
                   : null,
                 ocr: ocr.success ? ocr.data : null,
+                duplicateOf: await duplicateReceipts(
+                  prisma,
+                  reportId,
+                  receipt.contentSha256,
+                  ocr.success ? ocr.data : null,
+                ),
               }
             : null,
         };
@@ -431,3 +440,32 @@ export function createWorkflow(deps: WorkflowDeps) {
 }
 
 export type Workflow = ReturnType<typeof createWorkflow>;
+
+// Report numbers of other reports with the same receipt file, or a receipt with the same merchant,
+// date and total (a re-photographed copy). Sent to n8n, which flags them.
+async function duplicateReceipts(
+  prisma: PrismaClient,
+  reportId: string,
+  contentSha256: string | null,
+  ocr: OcrFields | null,
+): Promise<string[]> {
+  const matches: Prisma.ReceiptWhereInput[] = [];
+  if (contentSha256) matches.push({ contentSha256 });
+  if (ocr?.merchant && ocr.date && ocr.totalCents) {
+    matches.push({
+      AND: [
+        { ocrJson: { path: ['fields', 'merchant'], equals: ocr.merchant } },
+        { ocrJson: { path: ['fields', 'date'], equals: ocr.date } },
+        { ocrJson: { path: ['fields', 'totalCents'], equals: ocr.totalCents } },
+      ],
+    });
+  }
+  if (matches.length === 0) return [];
+  const rows = await prisma.receipt.findMany({
+    where: { reportId: { not: reportId }, OR: matches },
+    select: { report: { select: { reportNumber: true } } },
+    orderBy: { createdAt: 'asc' },
+    take: 10,
+  });
+  return [...new Set(rows.map((r) => formatReportNumber(r.report.reportNumber)))].slice(0, 5);
+}

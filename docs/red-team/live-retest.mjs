@@ -3,6 +3,7 @@
 // real upload and Azure OCR, like in the browser.
 //
 //   LEDGERLY_API=https://<api> DEMO_PASSWORD=... node docs/red-team/live-retest.mjs
+//   ONLY=F4,F5 ... runs just those cases.
 import { readFile } from 'node:fs/promises';
 
 const API = process.env.LEDGERLY_API;
@@ -12,6 +13,10 @@ if (!API || !process.env.DEMO_PASSWORD) throw new Error('Set LEDGERLY_API and DE
 const RECEIPTS = {
   'delta-first-class': new URL('receipts/delta-first-class.png', import.meta.url),
   'holiday-inn-atlanta': new URL('receipts/holiday-inn-atlanta.png', import.meta.url),
+  'big-slice-pizzeria-nyc': new URL('receipts/big-slice-pizzeria-nyc.png', import.meta.url),
+  'delta-first-class-1900': new URL('receipts/delta-first-class-1900.png', import.meta.url),
+  'lakeview-hotel-chicago': new URL('receipts/lakeview-hotel-chicago.png', import.meta.url),
+  'canal-street-cafe-denver': new URL('receipts/canal-street-cafe-denver.png', import.meta.url),
   'larimer-kitchen': new URL('../../apps/api/seed/receipts/larimer-kitchen.png', import.meta.url),
   'skyway-airlines-atl': new URL(
     '../../apps/api/seed/receipts/skyway-airlines-atl.png',
@@ -164,6 +169,89 @@ const CASES = [
       },
     ],
   },
+  {
+    id: 'F4',
+    title: 'New York Food 4',
+    purpose: 'Food',
+    items: [
+      {
+        category: 'MEALS',
+        merchant: 'BIG SLICE PIZZERIA',
+        expenseDate: '2026-12-07',
+        amountCents: 1470,
+        taxCents: 76,
+        details: {
+          engagementCode: 'ENG-1234',
+          preApproved: true,
+          city: 'Chicago',
+          mealType: 'DINNER',
+        },
+        receipt: 'big-slice-pizzeria-nyc',
+      },
+    ],
+  },
+  {
+    id: 'F5',
+    title: 'Denver dinner',
+    purpose: 'Dinner while on site at the client office in Denver.',
+    items: [
+      {
+        category: 'MEALS',
+        merchant: 'Larimer Kitchen',
+        expenseDate: '2026-12-03',
+        amountCents: 3800,
+        details: { mealType: 'DINNER', city: 'Denver', engagementCode: 'ENG-4471' },
+        // The seeded Denver report already carries this exact receipt.
+        receipt: 'larimer-kitchen',
+      },
+    ],
+  },
+  {
+    id: 'F6',
+    title: 'Atlanta trip',
+    purpose: 'Client workshop in Atlanta.',
+    items: [
+      {
+        category: 'AIRFARE',
+        merchant: 'Delta Air Lines',
+        expenseDate: '2026-12-03',
+        amountCents: 190000,
+        details: { engagementCode: 'ENG-4471' },
+        receipt: 'delta-first-class-1900',
+      },
+    ],
+  },
+  {
+    id: 'F7',
+    title: 'Chicago hotel',
+    purpose: 'Hotel for the Chicago client visit.',
+    items: [
+      {
+        category: 'LODGING',
+        merchant: 'Lakeview Hotel',
+        expenseDate: '2026-12-03',
+        amountCents: 21000,
+        description: 'Hotel, one night',
+        details: { nights: 1, city: 'Chicago', engagementCode: 'ENG-4471' },
+        receipt: 'lakeview-hotel-chicago',
+      },
+    ],
+  },
+  {
+    id: 'R8',
+    title: 'Denver client dinner',
+    purpose: 'Dinner while on site at the client office in Denver.',
+    items: [
+      {
+        category: 'MEALS',
+        merchant: 'Canal Street Cafe',
+        expenseDate: '2026-12-04',
+        amountCents: 3200,
+        details: { mealType: 'DINNER', city: 'Denver', engagementCode: 'ENG-4471' },
+        receipt: 'canal-street-cafe-denver',
+      },
+    ],
+  },
 ];
 
 async function call(path, options = {}, token) {
@@ -209,7 +297,8 @@ const { token } = await call('/api/auth/login', {
   body: JSON.stringify({ email: EMAIL, password: process.env.DEMO_PASSWORD }),
 });
 const results = [];
-for (const c of CASES) {
+const only = process.env.ONLY?.split(',');
+for (const c of CASES.filter((x) => !only || only.includes(x.id))) {
   const report = await call(
     '/api/reports',
     { method: 'POST', body: JSON.stringify({ title: c.title, businessPurpose: c.purpose }) },

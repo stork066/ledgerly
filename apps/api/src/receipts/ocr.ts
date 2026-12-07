@@ -32,6 +32,9 @@ const analyzeResultSchema = z.object({
                   .object({ valueString: z.string().optional(), content: z.string().optional() })
                   .optional(),
                 TransactionDate: z.object({ valueDate: z.string().optional() }).optional(),
+                MerchantAddress: z
+                  .object({ valueAddress: z.object({ city: z.string().optional() }).optional() })
+                  .optional(),
                 Total: currencyField.optional(),
                 TotalTax: currencyField.optional(),
               })
@@ -56,11 +59,12 @@ export function parseReceiptResult(body: unknown): OcrResult | null {
   const document = parsed.success ? parsed.data.analyzeResult?.documents[0] : undefined;
   if (!document) return null;
 
-  const { MerchantName, TransactionDate, Total, TotalTax } = document.fields;
+  const { MerchantName, MerchantAddress, TransactionDate, Total, TotalTax } = document.fields;
   const merchant = (MerchantName?.valueString ?? MerchantName?.content ?? '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 120);
+  const city = (MerchantAddress?.valueAddress?.city ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
   const date = TransactionDate?.valueDate ?? '';
   const currency = Total?.valueCurrency?.currencyCode?.toUpperCase() ?? '';
   const confidence = document.confidence;
@@ -68,6 +72,7 @@ export function parseReceiptResult(body: unknown): OcrResult | null {
   return {
     fields: {
       merchant: merchant || null,
+      city: city || null,
       date: /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) ? date : null,
       totalCents: toCents(Total?.valueCurrency?.amount),
       taxCents: toCents(TotalTax?.valueCurrency?.amount),

@@ -26,10 +26,11 @@ describe('parseReceiptResult', () => {
     analyzeResult: { documents: [{ docType: 'receipt', confidence, fields }] },
   });
 
-  it('maps merchant, date, total and tax to cents', () => {
+  it('maps merchant, city, date, total and tax to cents', () => {
     const result = parseReceiptResult(
       body({
         MerchantName: { valueString: 'Blue  Door\nBistro' },
+        MerchantAddress: { valueAddress: { city: ' Chicago ' } },
         TransactionDate: { valueDate: '2026-11-30' },
         Total: { valueCurrency: { amount: 42.5, currencyCode: 'usd' } },
         TotalTax: { valueCurrency: { amount: 3.499 } },
@@ -37,6 +38,7 @@ describe('parseReceiptResult', () => {
     );
     expect(result?.fields).toEqual({
       merchant: 'Blue Door Bistro',
+      city: 'Chicago',
       date: '2026-11-30',
       totalCents: 4250,
       taxCents: 350,

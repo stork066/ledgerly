@@ -2,6 +2,7 @@ import { pino } from 'pino';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  formatReportNumber,
   reportDetailSchema,
   reportListResponseSchema,
   type LineItemInput,
@@ -19,7 +20,10 @@ interface Sent {
   reportId: string;
   attempt: number;
   totalCents: number;
-  lineItems: { id: string; receipt: { url: string | null } | null }[];
+  lineItems: {
+    id: string;
+    receipt: { url: string | null; duplicateOf: string[] } | null;
+  }[];
   submitter: { name: string; manager: { name: string } | null };
 }
 
@@ -547,5 +551,51 @@ describe('queues', () => {
       .get('/api/reports?scope=finance')
       .set('Authorization', manager.auth)
       .expect(403);
+  });
+});
+
+describe('duplicate receipts', () => {
+  it('tells n8n which other reports carry the same receipt file or the same OCR reading', async () => {
+    const t = setup();
+    const { employee } = await world();
+    const attach = async (report: ReportDetail, hash: string, total: number) =>
+      prisma.receipt.create({
+        data: {
+          reportId: report.id,
+          lineItemId: report.lineItems[0]?.id,
+          blobPath: `${report.id}/${hash}-${total}`,
+          fileName: 'receipt.png',
+          contentType: 'image/png',
+          sizeBytes: 10,
+          contentSha256: hash,
+          ocrJson: {
+            fields: {
+              merchant: 'BIG SLICE PIZZERIA',
+              date: '2026-12-07',
+              totalCents: total,
+              taxCents: null,
+              currency: 'USD',
+              confidence: 0.98,
+            },
+          },
+        },
+      });
+    const first = await draft(t, employee.auth, [1450]);
+    await attach(first, 'aaa', 1500);
+    const sameFile = await draft(t, employee.auth, [1470]);
+    await attach(sameFile, 'aaa', 1500);
+    const rephotographed = await draft(t, employee.auth, [1500]);
+    await attach(rephotographed, 'bbb', 1500);
+    const unrelated = await draft(t, employee.auth, [900]);
+    await attach(unrelated, 'ccc', 900);
+
+    for (const report of [sameFile, rephotographed, unrelated]) {
+      await submit(t, employee.auth, report.id);
+    }
+    const duplicates = t.sent.map((s) => s.lineItems[0]?.receipt?.duplicateOf);
+    const number = (r: ReportDetail) => formatReportNumber(r.reportNumber);
+    expect(duplicates[0]).toEqual([number(first), number(rephotographed)]);
+    expect(duplicates[1]).toEqual([number(first), number(sameFile)]);
+    expect(duplicates[2]).toEqual([]);
   });
 });
