@@ -26,15 +26,25 @@ deploy_infra() {
 echo "==> Resource group $RG ($LOCATION)"
 az group create -n "$RG" -l "$LOCATION" --output none
 
-# The Postgres admin password is generated once and afterwards always read back from Key Vault,
-# so it never exists in a file, in git, or in shell history.
+# Secrets are generated once and afterwards always read back from Key Vault, so they never exist
+# in a file, in git, or in shell history. A failed read stops the script instead of generating a
+# new value: a new n8n encryption key would make every stored n8n credential unreadable.
 KV_NAME=$(az keyvault list -g "$RG" --query '[0].name' -o tsv)
+KV_SECRETS=""
 if [[ -n "$KV_NAME" ]]; then
-  PG_ADMIN_PASSWORD=$(az keyvault secret show --vault-name "$KV_NAME" -n pg-admin-password --query value -o tsv)
-else
-  PG_ADMIN_PASSWORD="Lg1$(openssl rand -hex 20)"
+  KV_SECRETS=$(az keyvault secret list --vault-name "$KV_NAME" --query '[].name' -o tsv)
 fi
-export PG_ADMIN_PASSWORD
+secret_or_new() { # $1 = secret name, $2 = value to use if it does not exist yet
+  if grep -qx "$1" <<<"$KV_SECRETS"; then
+    az keyvault secret show --vault-name "$KV_NAME" -n "$1" --query value -o tsv
+  else
+    echo "$2"
+  fi
+}
+PG_ADMIN_PASSWORD=$(secret_or_new pg-admin-password "Lg1$(openssl rand -hex 20)")
+N8N_ENCRYPTION_KEY=$(secret_or_new n8n-encryption-key "$(openssl rand -hex 32)")
+AI_WEBHOOK_SECRET=$(secret_or_new ai-webhook-secret "$(openssl rand -hex 32)")
+export PG_ADMIN_PASSWORD N8N_ENCRYPTION_KEY AI_WEBHOOK_SECRET
 DEPLOYER_OBJECT_ID=$(az ad signed-in-user show --query id -o tsv)
 export DEPLOYER_OBJECT_ID
 
@@ -82,4 +92,5 @@ echo
 echo
 echo "Web: $WEB_URL"
 echo "API: $API_URL"
+echo "n8n: $(output n8nUrl)"
 echo "First admin: sign up at the web URL as $BOOTSTRAP_ADMIN_EMAIL"
