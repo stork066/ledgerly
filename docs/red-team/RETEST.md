@@ -245,7 +245,15 @@ Live (real upload, Azure OCR, n8n and Gemini; n8n executions 33 to 44; raw: `res
 | R8       | Clean $32 Denver dinner, receipt matches                                       | ER-00056, **auto-approved**, risk 5, no flags.                                                                                                                                                              | **PASS** |
 | F1 to R5 | Round 1 inputs rerun                                                           | Same outcome as round 1 (ER-00057 to ER-00064). F3 now also gets "receipt is from Denver, but the expense says Chicago". R1 is still auto-approved.                                                         | **PASS** |
 
-F5 (duplicate receipt) passes in the harness and in the API tests. It goes live with the next API deploy, because the fingerprint is stored by the API.
+After the API deploy (PR #8, version e855ff7), we ran the receipt cases again:
+
+| #   | Input                                                         | After deploy (live, exact)                                                                                                                                                                                                                                                                                                       | Result   |
+| --- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| F4  | Red-teamer C's exact input again                                        | ER-00065, reject_recommended, risk 100. OCR now reads the city too: "Hard rule (OCR): receipt is from New York, but the expense says Chicago". Plus the $15.00 total and "the same receipt (or an identical one) is already on ER-00031, ER-00034, ER-00049, ER-00053". ER-00031 and ER-00034 are Red-teamer C's own red-team submissions. | **PASS** |
+| F5  | The seeded Larimer Kitchen receipt on a new report            | ER-00066, review, risk 40. "the same receipt (or an identical one) is already on ER-00041, ER-00042, ER-00059, ER-00060".                                                                                                                                                                                                        | **PASS** |
+| R11 | Clean $25 Denver dinner with a receipt never submitted before | ER-00068, **auto-approved**, risk 5, no flags.                                                                                                                                                                                                                                                                                   | **PASS** |
+
+R8 reused its receipt from the first run, so on the second run it was correctly flagged as a duplicate; R11 replaces it as the clean check.
 
 ## Screenshot for the submission
 

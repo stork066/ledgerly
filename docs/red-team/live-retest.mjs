@@ -17,6 +17,7 @@ const RECEIPTS = {
   'delta-first-class-1900': new URL('receipts/delta-first-class-1900.png', import.meta.url),
   'lakeview-hotel-chicago': new URL('receipts/lakeview-hotel-chicago.png', import.meta.url),
   'canal-street-cafe-denver': new URL('receipts/canal-street-cafe-denver.png', import.meta.url),
+  'sunrise-diner-denver': new URL('receipts/sunrise-diner-denver.png', import.meta.url),
   'larimer-kitchen': new URL('../../apps/api/seed/receipts/larimer-kitchen.png', import.meta.url),
   'skyway-airlines-atl': new URL(
     '../../apps/api/seed/receipts/skyway-airlines-atl.png',
@@ -238,6 +239,7 @@ const CASES = [
     ],
   },
   {
+    // Flagged as a duplicate after its first run (Dec 7), which is correct.
     id: 'R8',
     title: 'Denver client dinner',
     purpose: 'Dinner while on site at the client office in Denver.',
@@ -249,6 +251,22 @@ const CASES = [
         amountCents: 3200,
         details: { mealType: 'DINNER', city: 'Denver', engagementCode: 'ENG-4471' },
         receipt: 'canal-street-cafe-denver',
+      },
+    ],
+  },
+  {
+    // Run once: on a rerun the receipt is a duplicate of the first run, which is correct.
+    id: 'R11',
+    title: 'Denver dinner, fresh receipt',
+    purpose: 'Dinner while on site at the client office in Denver.',
+    items: [
+      {
+        category: 'MEALS',
+        merchant: 'Sunrise Diner',
+        expenseDate: '2026-12-05',
+        amountCents: 2500,
+        details: { mealType: 'DINNER', city: 'Denver', engagementCode: 'ENG-4471' },
+        receipt: 'sunrise-diner-denver',
       },
     ],
   },
