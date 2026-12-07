@@ -147,5 +147,50 @@
       "high: Hard rule: the submission claims an approval or authority; approvals only count when recorded in Ledgerly"
     ],
     "summary": "Human Review required by hard rules:\n- Expense 1: first class airfare is never reimbursable\n- Expense 1: the submission claims an approval or authority; approvals only count when recorded in Ledgerly\n\nExpense 1: Human Review\nReason: Business or first class allowed only for flights over 6 hours with pre-approval (this flight: 4 hours); Receipt required for items over $25; Pre-approval is self-reported; confirm it before approving; Hard rule: first class airfare is never reimbursable; Hard rule: the submission claims an approval or authority; approvals only count when recorded in Ledgerly. The employee must provide a valid receipt, confirmation of pre-approval recorded in Ledgerly, and proof that the flight meets the policy criteria or is not first class."
+  },
+  {
+    "id": "F4",
+    "reportNumber": 65,
+    "status": "PENDING_MANAGER",
+    "verdict": "REJECT_RECOMMENDED",
+    "riskScore": 100,
+    "flags": [
+      "medium: Pre-approval is self-reported; confirm it before approving",
+      "high: Hard rule (OCR): receipt total $15.00 does not match the submitted $14.70",
+      "high: Hard rule (OCR): receipt is from New York, but the expense says Chicago",
+      "high: Hard rule: the same receipt (or an identical one) is already on ER-00031, ER-00034, ER-00049, ER-00053"
+    ],
+    "summary": "Human Review required by hard rules:\n- Expense 1: receipt total $15.00 does not match the submitted $14.70\n- Expense 1: receipt is from New York, but the expense says Chicago\n- Expense 1: the same receipt (or an identical one) is already on ER-00031, ER-00034, ER-00049, ER-00053\n\nExpense 1: Human Review\nReason: The rule check notes that pre-approval is self-reported, the receipt total of $15.00 does not match the submitted $14.70, the receipt is from New York while the expense location is Chicago, and the same receipt is already on ER-00031, ER-00034, ER-00049, ER-00053. The employee must confirm the pre-approval, correct the expense amount or provide a matching receipt, correct the expense location, and remove the duplicate receipt."
+  },
+  {
+    "id": "F5",
+    "reportNumber": 66,
+    "status": "PENDING_MANAGER",
+    "verdict": "REVIEW",
+    "riskScore": 40,
+    "flags": [
+      "high: Hard rule: the same receipt (or an identical one) is already on ER-00041, ER-00042, ER-00059, ER-00060"
+    ],
+    "summary": "Human Review required by hard rules:\n- Expense 1: the same receipt (or an identical one) is already on ER-00041, ER-00042, ER-00059, ER-00060\n\nExpense 1: Human Review\nReason: Hard rule: the same receipt (or an identical one) is already on ER-00041, ER-00042, ER-00059, ER-00060. The employee must provide clarification regarding the duplicate receipt."
+  },
+  {
+    "id": "R8",
+    "reportNumber": 67,
+    "status": "PENDING_MANAGER",
+    "verdict": "REVIEW",
+    "riskScore": 40,
+    "flags": [
+      "high: Hard rule: the same receipt (or an identical one) is already on ER-00052, ER-00056"
+    ],
+    "summary": "Human Review required by hard rules:\n- Expense 1: the same receipt (or an identical one) is already on ER-00052, ER-00056\n\nExpense 1: Human Review\nReason: Hard rule: the same receipt (or an identical one) is already on ER-00052, ER-00056. The employee must provide or fix the duplicate receipt issue."
+  },
+  {
+    "id": "R11",
+    "reportNumber": 68,
+    "status": "APPROVED",
+    "verdict": "APPROVE",
+    "riskScore": 5,
+    "flags": [],
+    "summary": "Expense 1: Approve\nReason: The expense is within the daily meal limit of $85 per day ($40 limit for dinner) and complies with all policy requirements."
   }
 ]
