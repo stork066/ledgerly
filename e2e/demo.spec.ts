@@ -71,7 +71,8 @@ test('demo script: submit, AI review, approve, reimburse, export, admin', async 
       await dana.getByRole('dialog').getByRole('button', { name: 'Submit' }).click();
       const outcome = dana
         .getByText('Risk score', { exact: true })
-        .or(dana.getByText('AI review unavailable'));
+        .or(dana.getByText('AI review unavailable'))
+        .first();
       await expect(outcome).toBeVisible({ timeout: 90_000 });
       if (EXPECT_AI) {
         await expect(dana.getByText('Risk score', { exact: true })).toBeVisible();
@@ -112,7 +113,7 @@ test('demo script: submit, AI review, approve, reimburse, export, admin', async 
     ]);
     const csv = await readFile((await download.path()) ?? '', 'utf8');
     expect(csv).toContain(title);
-    expect(csv).toContain('Blue Door Bistro');
+    expect(csv).toMatch(/blue door bistro/i);
   });
 
   await test.step('8. Admin sees policy rules and people', async () => {

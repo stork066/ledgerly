@@ -1,10 +1,6 @@
 import { pino } from 'pino';
-import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { reportDetailSchema, reportListResponseSchema } from '@ledgerly/shared';
-import { createApp } from '../app.ts';
-import { createAuthService } from '../auth/authService.ts';
-import { hashSecret, newSessionToken } from '../auth/secrets.ts';
+import type { AiReviewer } from '../workflow/aiReview.ts';
 import { createMemoryStorage, createTestWorkflow } from '../testing/fixtures.ts';
 import { prisma, resetDb } from '../testing/testDb.ts';
 import { PEOPLE, REPORTS } from './data.ts';
@@ -19,99 +15,105 @@ beforeEach(async () => {
 });
 afterAll(() => prisma.$disconnect());
 
-async function signIn(email: string) {
-  const user = await prisma.user.findUniqueOrThrow({ where: { email } });
-  const token = newSessionToken();
-  await prisma.session.create({
-    data: {
-      userId: user.id,
-      tokenHash: hashSecret(token),
-      expiresAt: new Date(Date.now() + 3_600_000),
+// Answers every review like n8n would: clean for the Denver dinner, a flag for the rest.
+function fakeN8n() {
+  const reviewer: AiReviewer = {
+    send: async (body) => {
+      const payload = JSON.parse(body) as {
+        reportId: string;
+        attempt: number;
+        title: string;
+        lineItems: { id: string }[];
+      };
+      const clean = payload.title.startsWith('Denver');
+      queueMicrotask(() => {
+        void workflow.workflow.completeReview(
+          {
+            reportId: payload.reportId,
+            attempt: payload.attempt,
+            riskScore: clean ? 5 : 70,
+            verdict: clean ? 'approve' : 'review',
+            summary: 'Expense 1: test',
+            flags: clean
+              ? []
+              : [
+                  {
+                    lineItemId: payload.lineItems[0]?.id ?? null,
+                    code: 'policy',
+                    severity: 'high',
+                    reason: 'test',
+                  },
+                ],
+          },
+          {},
+          'test',
+        );
+      });
     },
-  });
-  return `Bearer ${token}`;
+  };
+  const workflow = createTestWorkflow({ reviewer });
+  return { workflow };
 }
 
-describe('seed', () => {
-  it('creates five accounts and fifteen reports in every state, then only refreshes accounts', async () => {
-    const memory = createMemoryStorage();
-    const first = await seedDemo({ prisma, storage: memory.storage, passwordHash: 'h1', logger });
-    expect(first.reportsCreated).toBe(REPORTS.length);
-    expect(first.accounts).toHaveLength(5);
-
-    const byStatus = await prisma.expenseReport.groupBy({ by: ['status'], _count: true });
-    expect(Object.fromEntries(byStatus.map((g) => [g.status, g._count]))).toEqual({
-      DRAFT: 2,
-      PENDING_MANAGER: 3,
-      PENDING_FINANCE: 1,
-      APPROVED: 3,
-      REIMBURSED: 4,
-      RETURNED: 1,
-      REJECTED: 1,
-    });
-    const receipts = await prisma.receipt.count();
-    expect(receipts).toBe(memory.blobs.size);
-    expect(receipts).toBeGreaterThanOrEqual(10);
-
-    const second = await seedDemo({ prisma, storage: memory.storage, passwordHash: 'h2', logger });
-    expect(second.reportsCreated).toBe(0);
-    expect(await prisma.expenseReport.count()).toBe(REPORTS.length);
-    const dana = await prisma.user.findUniqueOrThrow({ where: { email: PEOPLE.dana.email } });
-    expect(dana.passwordHash).toBe('h2');
-
-    const refreshed = await seedDemo({
-      prisma,
-      storage: memory.storage,
-      passwordHash: 'h3',
-      logger,
-      refreshDemo: true,
-    });
-    expect(refreshed.reportsCreated).toBe(2);
-    expect(await prisma.expenseReport.count({ where: { status: 'PENDING_MANAGER' } })).toBe(5);
+const seed = (workflow: ReturnType<typeof createTestWorkflow>['workflow'], reset = false) =>
+  seedDemo({
+    prisma,
+    storage: createMemoryStorage().storage,
+    workflow,
+    passwordHash: 'h',
+    logger,
+    reset,
+    reviewWaitMs: 5_000,
   });
 
-  it('leaves each role a working queue in the app', async () => {
-    await seedDemo({ prisma, storage: createMemoryStorage().storage, passwordHash: 'h', logger });
-    const app = createApp({
-      logger,
-      version: 'test',
-      webOrigins: ['https://ledgerly.example'],
-      prisma,
-      auth: createAuthService({ prisma, email: { send: async () => {} } }),
-      checkDb: async () => {},
-      workflow: createTestWorkflow().workflow,
+describe('seed', { timeout: 30_000 }, () => {
+  it('submits the six test-log reports through the workflow and routes them by its rules', async () => {
+    const { workflow } = fakeN8n();
+    const result = await seed(workflow.workflow);
+    expect(result.reports).toHaveLength(REPORTS.length);
+    expect(result.accounts).toHaveLength(5);
+
+    const reports = await prisma.expenseReport.findMany({ include: { aiReviews: true } });
+    const status = Object.fromEntries(reports.map((r) => [r.title, r.status]));
+    expect(status['Denver site visit dinner']).toBe('APPROVED');
+    for (const title of REPORTS.map((r) => r.title).filter((t) => !t.startsWith('Denver'))) {
+      expect(status[title]).toBe('PENDING_MANAGER');
+    }
+    expect(reports.every((r) => r.aiReviews[0]?.status === 'COMPLETED')).toBe(true);
+    // Two on the Boston dinners, none on Chicago or Rolex.
+    expect(await prisma.receipt.count()).toBe(5);
+  });
+
+  it('only refreshes accounts when demo reports exist, and --reset replaces them', async () => {
+    const { workflow } = fakeN8n();
+    await seed(workflow.workflow);
+
+    const again = await seed(workflow.workflow);
+    expect(again.reports).toHaveLength(0);
+    expect(await prisma.expenseReport.count()).toBe(REPORTS.length);
+
+    // A report that does not belong to a demo account survives the reset.
+    const other = await prisma.user.create({
+      data: {
+        email: 'someone@ledgerly.test',
+        name: 'Someone',
+        passwordHash: 'x',
+        roles: ['Employee'],
+      },
     });
-    const list = async (email: string, scope: string) =>
-      reportListResponseSchema.parse(
-        (
-          await request(app)
-            .get(`/api/reports?scope=${scope}`)
-            .set('Authorization', await signIn(email))
-            .expect(200)
-        ).body,
-      ).reports;
+    await prisma.expenseReport.create({
+      data: { submitterId: other.id, title: 'Not demo', businessPurpose: 'x', totalCents: 0 },
+    });
 
-    const jordanQueue = await list(PEOPLE.jordan.email, 'approvals');
-    expect(jordanQueue.map((r) => r.title).sort()).toEqual([
-      'Acme Q4 business review, Chicago',
-      'Client dinner, Northwind Traders',
-      'Training day, Minneapolis',
-    ]);
-    const suspicious = jordanQueue.find((r) => r.title.startsWith('Client dinner'));
-    expect(suspicious?.ai).toMatchObject({ riskScore: 90, verdict: 'REJECT_RECOMMENDED' });
+    const reset = await seed(workflow.workflow, true);
+    expect(reset.reportsDeleted).toBe(REPORTS.length);
+    expect(reset.reports).toHaveLength(REPORTS.length);
+    expect(await prisma.expenseReport.count()).toBe(REPORTS.length + 1);
+    expect(await prisma.auditEvent.count({ where: { action: 'demo.reset' } })).toBe(1);
 
-    const finance = await list(PEOPLE.riley.email, 'finance');
-    expect(finance.filter((r) => r.status === 'PENDING_FINANCE')).toHaveLength(1);
-
-    // The big report: manager approval must then require Finance, per the live rules.
-    const jordan = await signIn(PEOPLE.jordan.email);
-    const acme = jordanQueue.find((r) => r.title.startsWith('Acme'));
-    const res = await request(app)
-      .post(`/api/reports/${acme?.id}/decision`)
-      .set('Authorization', jordan)
-      .send({ decision: 'APPROVE' })
-      .expect(200);
-    expect(reportDetailSchema.parse(res.body).status).toBe('PENDING_FINANCE');
-    expect(reportDetailSchema.parse(res.body).timeline.length).toBeGreaterThanOrEqual(6);
+    // The append-only rule is back on after the reset.
+    await expect(prisma.auditEvent.deleteMany()).rejects.toThrow(/append-only/);
+    const dana = await prisma.user.findUniqueOrThrow({ where: { email: PEOPLE.dana.email } });
+    expect(dana.managerId).not.toBeNull();
   });
 });

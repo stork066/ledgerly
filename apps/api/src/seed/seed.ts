@@ -1,131 +1,148 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { Logger } from 'pino';
-import type { AiFlag, ReportStatus } from '@ledgerly/shared';
+import type { ReportStatus } from '@ledgerly/shared';
 import type { PrismaClient } from '../db.ts';
 import type { Prisma } from '../generated/prisma/client.ts';
 import type { ReceiptStorage } from '../receipts/storage.ts';
-import { canReimburse, decisionStepFor } from '../reports/access.ts';
-import { routeAfterAiReview, statusAfterApproval } from '../workflow/routing.ts';
-import { loadPolicy } from '../workflow/service.ts';
+import type { Workflow } from '../workflow/service.ts';
 import { PEOPLE, REPORTS, type Person, type SeedReport } from './data.ts';
 
 const RECEIPTS_DIR = new URL('../../seed/receipts/', import.meta.url);
-const DECISION_ACTIONS = {
-  APPROVED: 'report.approved',
-  REJECTED: 'report.rejected',
-  RETURNED: 'report.returned',
-} as const;
+const IN_REVIEW: ReportStatus[] = ['SUBMITTED', 'AI_REVIEW'];
 
 export interface SeedResult {
-  reportsCreated: number;
+  reportsDeleted: number;
+  reports: { title: string; expected: string; status: ReportStatus; verdict: string | null }[];
   accounts: { name: string; email: string; roles: string[] }[];
 }
 
-// Creates or refreshes the five demo accounts (always resetting their password). Reports are
-// created only the first time: the audit log is append-only, so seeded history is never rewritten.
-// refreshDemo adds new copies of the reports the live demo uses up (after a rehearsal).
+// Creates or refreshes the five demo accounts (always resetting their password), then submits
+// the six demo reports through the real workflow, one at a time, so n8n reviews each one.
+// Reports are only created when the demo accounts have none; `reset` deletes theirs first.
 export async function seedDemo(deps: {
   prisma: PrismaClient;
   storage: ReceiptStorage | null;
+  workflow: Workflow;
   passwordHash: string;
   logger: Logger;
-  refreshDemo?: boolean;
+  reset?: boolean;
+  // How long to wait for each AI review before moving on.
+  reviewWaitMs: number;
 }): Promise<SeedResult> {
-  const { prisma, storage, passwordHash, logger } = deps;
-  const ids = {} as Record<Person, string>;
+  const { prisma, storage, workflow, passwordHash, logger } = deps;
+  const ids = await upsertPeople(prisma, passwordHash);
+  const accounts = Object.values(PEOPLE).map(({ name, email, roles }) => ({ name, email, roles }));
+  const reportsDeleted = deps.reset ? await deleteDemoReports(prisma, ids) : 0;
 
-  for (const [key, person] of Object.entries(PEOPLE) as [Person, (typeof PEOPLE)[Person]][]) {
+  const existing = await prisma.expenseReport.count({
+    where: { submitterId: { in: Object.values(ids) } },
+  });
+  if (existing > 0) {
+    logger.info({ existing }, 'demo reports already exist; only accounts were refreshed');
+    return { reportsDeleted, reports: [], accounts };
+  }
+  if (!storage)
+    logger.warn('no receipt storage configured; seeding reports without receipt images');
+
+  const reports: SeedResult['reports'] = [];
+  for (const def of REPORTS) {
+    const submitterId = ids[def.by];
+    const reportId = await prisma.$transaction((tx) => createDraft(tx, def, submitterId, storage), {
+      timeout: 30_000,
+    });
+    await workflow.submit({ id: submitterId, roles: PEOPLE[def.by].roles }, reportId, 'seed');
+    await workflow.settle();
+    const done = await waitForReview(prisma, workflow, reportId, deps.reviewWaitMs);
+    reports.push({ title: def.title, expected: def.expected, ...done });
+  }
+  return { reportsDeleted, reports, accounts };
+}
+
+async function upsertPeople(
+  prisma: PrismaClient,
+  passwordHash: string,
+): Promise<Record<Person, string>> {
+  const ids = {} as Record<Person, string>;
+  const people = Object.entries(PEOPLE) as [Person, (typeof PEOPLE)[Person]][];
+  for (const [key, person] of people) {
+    const profile = { name: person.name, department: person.department, roles: person.roles };
     const user = await prisma.user.upsert({
       where: { email: person.email },
-      create: {
-        email: person.email,
-        name: person.name,
-        passwordHash,
-        department: person.department,
-        roles: person.roles,
-      },
-      update: {
-        name: person.name,
-        passwordHash,
-        department: person.department,
-        roles: person.roles,
-        failedLoginCount: 0,
-        lockedUntil: null,
-      },
+      create: { email: person.email, passwordHash, ...profile },
+      update: { passwordHash, ...profile, failedLoginCount: 0, lockedUntil: null },
       select: { id: true },
     });
     ids[key] = user.id;
   }
-  for (const [key, person] of Object.entries(PEOPLE) as [Person, (typeof PEOPLE)[Person]][]) {
+  for (const [key, person] of people) {
     await prisma.user.update({
       where: { id: ids[key] },
       data: { managerId: person.manager ? ids[person.manager] : null },
     });
   }
-  const accounts = Object.values(PEOPLE).map(({ name, email, roles }) => ({ name, email, roles }));
-
-  const existing = await prisma.expenseReport.count({
-    where: { submitterId: { in: Object.values(ids) } },
-  });
-  const reports =
-    existing === 0 ? REPORTS : deps.refreshDemo ? REPORTS.filter((r) => r.demoPath) : [];
-  if (reports.length === 0) {
-    logger.info({ existing }, 'demo reports already exist; only accounts were refreshed');
-    return { reportsCreated: 0, accounts };
-  }
-  if (!storage)
-    logger.warn('no receipt storage configured; seeding reports without receipt images');
-
-  const policy = await loadPolicy(prisma);
-  for (const report of reports) {
-    await prisma.$transaction((tx) => createReport(tx, report, ids, storage, policy), {
-      timeout: 30_000,
-    });
-  }
-  return { reportsCreated: reports.length, accounts };
+  return ids;
 }
 
-async function createReport(
+// The audit log is append-only. This lifts that rule inside one transaction, only for reports
+// owned by the demo accounts, and records the reset itself in the audit log.
+async function deleteDemoReports(
+  prisma: PrismaClient,
+  ids: Record<Person, string>,
+): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    const rows = await tx.expenseReport.findMany({
+      where: { submitterId: { in: Object.values(ids) } },
+      select: { id: true },
+    });
+    const reportIds = rows.map((r) => r.id);
+    if (reportIds.length > 0) {
+      await tx.$executeRaw`ALTER TABLE "AuditEvent" DISABLE TRIGGER "AuditEvent_append_only"`;
+      await tx.auditEvent.deleteMany({ where: { reportId: { in: reportIds } } });
+      await tx.$executeRaw`ALTER TABLE "AuditEvent" ENABLE TRIGGER "AuditEvent_append_only"`;
+      await tx.expenseReport.deleteMany({ where: { id: { in: reportIds } } });
+    }
+    await tx.auditEvent.create({
+      data: {
+        reportId: null,
+        actorId: null,
+        action: 'demo.reset',
+        after: {
+          reportsDeleted: reportIds.length,
+          accounts: Object.values(PEOPLE).map((p) => p.email),
+        },
+        correlationId: 'seed',
+      },
+    });
+    return reportIds.length;
+  });
+}
+
+async function createDraft(
   tx: Prisma.TransactionClient,
   def: SeedReport,
-  ids: Record<Person, string>,
+  submitterId: string,
   storage: ReceiptStorage | null,
-  policy: Awaited<ReturnType<typeof loadPolicy>>,
-): Promise<void> {
-  const submitterId = ids[def.by];
-  const managerId = PEOPLE[def.by].manager ? ids[PEOPLE[def.by].manager as Person] : null;
+): Promise<string> {
   const totalCents = def.items.reduce((sum, item) => sum + item.amountCents, 0);
-  let at = new Date(def.createdAt);
-  const later = (ms: number) => (at = new Date(at.getTime() + ms));
-
   const report = await tx.expenseReport.create({
-    data: {
-      submitterId,
-      title: def.title,
-      businessPurpose: def.purpose,
-      totalCents,
-      createdAt: at,
-    },
+    data: { submitterId, title: def.title, businessPurpose: def.purpose, totalCents },
     select: { id: true },
   });
-  const reportId = report.id;
-  const audit = (
-    action: string,
-    actorId: string | null,
-    after: Prisma.InputJsonValue,
-    before?: Prisma.InputJsonValue,
-  ) =>
-    tx.auditEvent.create({
-      data: { reportId, actorId, action, before, after, createdAt: at, correlationId: 'seed' },
-    });
-  await audit('report.created', submitterId, { title: def.title, status: 'DRAFT' });
+  await tx.auditEvent.create({
+    data: {
+      reportId: report.id,
+      actorId: submitterId,
+      action: 'report.created',
+      after: { title: def.title, status: 'DRAFT' },
+      correlationId: 'seed',
+    },
+  });
 
-  const lineItemIds: string[] = [];
   for (const item of def.items) {
-    const created = await tx.lineItem.create({
+    const lineItem = await tx.lineItem.create({
       data: {
-        reportId,
+        reportId: report.id,
         category: item.category,
         merchant: item.merchant,
         expenseDate: new Date(item.date),
@@ -133,153 +150,44 @@ async function createReport(
         taxCents: item.taxCents ?? null,
         description: item.description ?? null,
         details: (item.details ?? {}) as Prisma.InputJsonValue,
-        createdAt: at,
       },
       select: { id: true },
     });
-    lineItemIds.push(created.id);
-    if (item.receipt && storage) {
-      const bytes = await readFile(new URL(`${item.receipt}.png`, RECEIPTS_DIR));
-      const blobPath = `${reportId}/${randomUUID()}`;
-      await storage.upload(blobPath, bytes, 'image/png');
-      await tx.receipt.create({
-        data: {
-          reportId,
-          lineItemId: created.id,
-          blobPath,
-          fileName: `${item.receipt}.png`,
-          contentType: 'image/png',
-          sizeBytes: bytes.length,
-          ocrJson: {
-            model: 'prebuilt-receipt',
-            seeded: true,
-            fields: {
-              merchant: item.merchant,
-              date: item.date,
-              totalCents: item.amountCents,
-              taxCents: item.taxCents ?? null,
-              currency: 'USD',
-              confidence: 0.97,
-            },
-          },
-          ocrConfidence: 0.97,
-          createdAt: at,
-        },
-      });
-    }
+    if (!item.receipt || !storage) continue;
+    const bytes = await readFile(new URL(`${item.receipt}.png`, RECEIPTS_DIR));
+    const blobPath = `${report.id}/${randomUUID()}`;
+    await storage.upload(blobPath, bytes, 'image/png');
+    await tx.receipt.create({
+      data: {
+        reportId: report.id,
+        lineItemId: lineItem.id,
+        blobPath,
+        fileName: `${item.receipt}.png`,
+        contentType: 'image/png',
+        sizeBytes: bytes.length,
+      },
+    });
   }
+  return report.id;
+}
 
-  let status: ReportStatus = 'DRAFT';
-  let attempt = 0;
-  let submittedAt: Date | null = null;
-  let reimbursedAt: Date | null = null;
-  const ownership = () => ({ submitterId, submitterManagerId: managerId, status });
-
-  for (const event of def.history) {
-    if (event.type === 'submit') {
-      at = new Date(event.at);
-      attempt += 1;
-      submittedAt = at;
-      await audit(
-        'report.submitted',
-        submitterId,
-        { status: 'SUBMITTED', attempt, totalCents },
-        { status },
-      );
-      later(1_000);
-      await audit('ai_review.requested', null, { attempt, status: 'AI_REVIEW' });
-      status = 'AI_REVIEW';
-    } else if (event.type === 'ai' || event.type === 'ai_unavailable') {
-      const requestedAt = at;
-      later(event.type === 'ai' ? 35_000 : 60_000);
-      let route;
-      if (event.type === 'ai') {
-        const flags: AiFlag[] = event.flags.map((flag) => ({
-          lineItemId: flag.item === null ? null : (lineItemIds[flag.item] ?? null),
-          code: flag.code,
-          severity: flag.severity,
-          reason: flag.reason,
-        }));
-        await tx.aIReview.create({
-          data: {
-            reportId,
-            attempt,
-            status: 'COMPLETED',
-            riskScore: event.riskScore,
-            verdict: event.verdict,
-            summary: event.summary,
-            flags,
-            rawPayload: { seeded: true },
-            requestedAt,
-            completedAt: at,
-          },
-        });
-        await audit('ai_review.completed', null, {
-          attempt,
-          riskScore: event.riskScore,
-          verdict: event.verdict,
-          flagCount: flags.length,
-        });
-        route = routeAfterAiReview(
-          totalCents,
-          { status: 'COMPLETED', riskScore: event.riskScore, verdict: event.verdict, flags },
-          policy,
-        );
-      } else {
-        await tx.aIReview.create({
-          data: {
-            reportId,
-            attempt,
-            status: 'UNAVAILABLE',
-            error: 'timeout',
-            requestedAt,
-            completedAt: at,
-          },
-        });
-        await audit('ai_review.unavailable', null, { attempt, reason: 'timeout' });
-        route = routeAfterAiReview(totalCents, { status: 'UNAVAILABLE' }, policy);
-      }
-      await audit(
-        'report.routed',
-        null,
-        { status: route.status, reason: route.reason },
-        { status },
-      );
-      status = route.status;
-    } else if (event.type === 'decide') {
-      later(event.afterHours * 3_600_000);
-      const approverId = ids[event.by];
-      const step = decisionStepFor({ id: approverId, roles: PEOPLE[event.by].roles }, ownership());
-      if (!step) throw new Error(`Seed data error: ${event.by} cannot decide "${def.title}"`);
-      const next: ReportStatus =
-        event.decision === 'APPROVED'
-          ? statusAfterApproval(step, totalCents, policy)
-          : event.decision;
-      const comment = event.comment ?? null;
-      await tx.approval.create({
-        data: { reportId, step, approverId, decision: event.decision, comment, createdAt: at },
-      });
-      await audit(
-        DECISION_ACTIONS[event.decision],
-        approverId,
-        { status: next, step, comment },
-        { status },
-      );
-      status = next;
-    } else {
-      later(event.afterHours * 3_600_000);
-      const actorId = ids[event.by];
-      if (!canReimburse({ id: actorId, roles: PEOPLE[event.by].roles }, ownership())) {
-        throw new Error(`Seed data error: ${event.by} cannot reimburse "${def.title}"`);
-      }
-      reimbursedAt = at;
-      await audit('report.reimbursed', actorId, { status: 'REIMBURSED' }, { status });
-      status = 'REIMBURSED';
+async function waitForReview(
+  prisma: PrismaClient,
+  workflow: Workflow,
+  reportId: string,
+  waitMs: number,
+): Promise<{ status: ReportStatus; verdict: string | null }> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const report = await prisma.expenseReport.findUniqueOrThrow({
+      where: { id: reportId },
+      select: { status: true, aiReviews: { orderBy: { attempt: 'desc' }, take: 1 } },
+    });
+    const review = report.aiReviews[0];
+    if (!IN_REVIEW.includes(report.status) || Date.now() > deadline) {
+      return { status: report.status, verdict: review?.verdict ?? review?.status ?? null };
     }
+    await workflow.expireOverdue();
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
   }
-
-  await tx.expenseReport.update({
-    where: { id: reportId },
-    data: { status, submittedAt, reimbursedAt, updatedAt: at },
-  });
 }

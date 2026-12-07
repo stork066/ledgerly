@@ -218,27 +218,29 @@ resource apiKeyVaultSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04
 }
 
 // Scoped to individual secrets, not the vault: n8n cannot read the API's database URL.
-var n8nSecretNames = ['pg-admin-password', 'n8n-encryption-key', 'ai-webhook-secret']
+var n8nSecretRole = {
+  principalId: n8nIdentity.properties.principalId
+  principalType: 'ServicePrincipal'
+  roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.keyVaultSecretsUser)
+}
 
-resource n8nSecrets 'Microsoft.KeyVault/vaults/secrets@2023-07-01' existing = [
-  for name in n8nSecretNames: {
-    parent: keyVault
-    name: name
-  }
-]
+resource n8nPgPasswordReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, 'pg-admin-password', n8nIdentity.id, roles.keyVaultSecretsUser)
+  scope: keyVault::pgAdminPasswordSecret
+  properties: n8nSecretRole
+}
 
-resource n8nKeyVaultSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
-  for (name, i) in n8nSecretNames: {
-    name: guid(keyVault.id, name, n8nIdentity.id, roles.keyVaultSecretsUser)
-    scope: n8nSecrets[i]
-    properties: {
-      principalId: n8nIdentity.properties.principalId
-      principalType: 'ServicePrincipal'
-      roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.keyVaultSecretsUser)
-    }
-    dependsOn: [keyVault::pgAdminPasswordSecret, keyVault::n8nEncryptionKeySecret, keyVault::aiWebhookSecretSecret]
-  }
-]
+resource n8nEncryptionKeyReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, 'n8n-encryption-key', n8nIdentity.id, roles.keyVaultSecretsUser)
+  scope: keyVault::n8nEncryptionKeySecret
+  properties: n8nSecretRole
+}
+
+resource n8nWebhookSecretReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, 'ai-webhook-secret', n8nIdentity.id, roles.keyVaultSecretsUser)
+  scope: keyVault::aiWebhookSecretSecret
+  properties: n8nSecretRole
+}
 
 resource deployerKeyVaultSecretsOfficer 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(deployerObjectId)) {
   name: guid(keyVault.id, deployerObjectId, roles.keyVaultSecretsOfficer)
@@ -634,7 +636,9 @@ resource n8n 'Microsoft.App/containerApps@2024-03-01' = {
     }
   }
   dependsOn: [
-    n8nKeyVaultSecretsUser
+    n8nPgPasswordReader
+    n8nEncryptionKeyReader
+    n8nWebhookSecretReader
     postgres::n8nDatabase
     postgres::allowAzureServices
   ]

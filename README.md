@@ -79,11 +79,11 @@ Web (`apps/web/.env.local` locally, a build-time value in CI). Not a secret:
 ## Demo data and the end-to-end test
 
 ```bash
-SEED_PASSWORD='choose-a-12+-char-password' npm run seed   # 5 demo accounts, 15 reports
+SEED_PASSWORD='choose-a-12+-char-password' npm run seed   # 5 demo accounts, 6 submitted reports
 E2E_PASSWORD='the same password' npm run e2e               # the demo script in a real browser
 ```
 
-The seed creates Avery Chen (Admin, Manager), Jordan Patel (Manager), Dana Brooks and Sam Rivera (Employees) and Riley Morgan (Finance), all `@ledgerly.example`. Re-running it only resets their password; reports are created once. Without `SEED_PASSWORD` it generates one and prints it once. Seeding production and running the test against the live site: `docs/runbook.md`.
+The seed creates Avery Chen (Admin, Manager), Jordan Patel (Manager), Dana Brooks and Sam Rivera (Employees) and Riley Morgan (Finance), all `@ledgerly.example`. It submits the six reports from the team's AI test log through the real workflow, so n8n reviews each one (without n8n configured they show "AI review unavailable"). Re-running only resets the password; `--reset` deletes the demo accounts' reports and submits fresh ones. Without `SEED_PASSWORD` it generates one and prints it once. Seeding production and running the test against the live site: `docs/runbook.md`.
 
 ## Deploying
 

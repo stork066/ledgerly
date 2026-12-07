@@ -7,19 +7,15 @@ How to ship, seed, check, roll back and wind down the live site. Resource names 
 1. **Merge the pull requests** (M3, then M4). Each merge to `main` runs CI, then the Deploy workflow, which pushes the API image, rolls the Container App (migrations run on start) and publishes the web app. Watch it with `gh run list` / `gh run watch <id> --exit-status`.
 2. **Apply the infrastructure**: `./scripts/deploy.sh prod` (needs `az login`). This creates the n8n Container App and gives the API its n8n settings. It is safe to re-run.
 3. **Set up n8n right away** (the first visitor becomes its owner): follow `docs/n8n-integration.md`.
-4. **Seed the demo data in production**:
+4. **Seed the demo data in production** (needs the n8n workflow active):
 
    ```bash
-   az containerapp exec -g rg-ledgerly-prod -n ca-ledgerly-api-prod --command "node dist/seed.js"
+   az containerapp exec -g rg-ledgerly-prod -n ca-ledgerly-api-prod --command "node dist/seed.js --reset"
    ```
 
-   It prints the five demo accounts and a generated password, **shown once**. Save it in your password manager. Run the command again at any time to get a new password; reports are only created the first time.
+   It creates the five demo accounts and submits the six reports from the team's AI test log through the real workflow, one at a time (about a minute in all), printing each result next to what the test log expected. `--reset` first deletes every report owned by the five demo accounts (and only those), which is how you start over **after every rehearsal**. Without `--reset` it only resets the password when demo reports already exist.
 
-   **After every rehearsal** the two reports the demo acts on (Northwind dinner, Acme review) are used up. Add fresh copies (this also prints a new password):
-
-   ```bash
-   az containerapp exec -g rg-ledgerly-prod -n ca-ledgerly-api-prod --command "node dist/seed.js --refresh-demo"
-   ```
+   It prints a new password for all five accounts, **shown once**: update the `demo-password` secret (below). If `az containerapp exec` drops the connection, run it again; the seed is safe to repeat.
 
 5. **Run the demo script against the live site**:
 
@@ -29,6 +25,19 @@ How to ship, seed, check, roll back and wind down the live site. Resource names 
    ```
 
    Each run leaves one reimbursed "Chicago follow-up …" report behind, which is harmless.
+
+## Where the credentials are
+
+All in Key Vault `kv-ledgerly-prod-kdfkz7`; read one with `az keyvault secret show --vault-name kv-ledgerly-prod-kdfkz7 -n <name> --query value -o tsv`.
+
+| Secret               | What                                            |
+| -------------------- | ----------------------------------------------- |
+| `demo-password`      | Password for all five demo accounts (set Dec 7) |
+| `n8n-owner-email`    | n8n owner sign-in                               |
+| `n8n-owner-password` | n8n owner password                              |
+| `gemini-api-key`     | Gemini key for the n8n credential (you add it)  |
+
+Every seed run prints a new password: update `demo-password` to match (`az keyvault secret set --vault-name kv-ledgerly-prod-kdfkz7 -n demo-password --value '<password>' -o none`).
 
 ## Health
 
