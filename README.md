@@ -27,6 +27,7 @@ I red-teamed it with my class and fixed what we found; the before and after evid
 
 - [docs/requirements.md](docs/requirements.md): the requirements and demo script I built against
 - [docs/design.md](docs/design.md): architecture diagram, key decisions and the monthly cost estimate
+- [docs/ai-governance.md](docs/ai-governance.md): AI control matrix mapping each risk to NIST AI RMF, ISO/IEC 42001 and the safeguard I built
 - [docs/n8n-integration.md](docs/n8n-integration.md): the n8n workflow, node by node
 - [docs/runbook.md](docs/runbook.md): deploying, seeding, health checks, rollback
 - [docs/demo-script.md](docs/demo-script.md) and [docs/pre-demo-checklist.md](docs/pre-demo-checklist.md)
