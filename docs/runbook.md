@@ -33,9 +33,9 @@ Postgres only accepts connections from Azure services. A new API environment var
    az containerapp exec -g rg-ledgerly-prod -n ca-ledgerly-api-prod --command "node dist/seed.js --reset"
    ```
 
-   It creates the five demo accounts and submits the six reports from the team's AI test log through the real workflow, one at a time (about a minute in all), printing each result next to what the test log expected. `--reset` first deletes every report owned by the five demo accounts (and only those), which is how you start over **after every rehearsal**. Without `--reset` it only resets the password when demo reports already exist.
+   It creates the five demo accounts and submits the six reports from the team's AI test log through the real workflow, one at a time (about a minute in all), printing each result next to what the test log expected. `--reset` first deletes every report owned by the five demo accounts (and only those), which is how you start over **after every rehearsal**. Without `--reset` it only resets the password when demo reports already exist. `--clear` deletes the demo accounts' reports and submits nothing, for a showcase run on the team's own submissions.
 
-   It prints a new password for all five accounts, **shown once**: update the `demo-password` secret (below). If `az containerapp exec` drops the connection, run it again; the seed is safe to repeat.
+   It prints a new password for all five accounts, **shown once**: update the `demo-password` secret (below). To keep the current password, pass it in: `--command "env SEED_PASSWORD=<demo-password> node dist/seed.js --clear"`. If `az containerapp exec` drops the connection, run it again; the seed is safe to repeat.
 
 5. **Run the demo script against the live site**:
 

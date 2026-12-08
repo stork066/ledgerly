@@ -9,7 +9,8 @@ import { createHttpAiReviewer } from './workflow/aiReview.ts';
 import { createWorkflow } from './workflow/service.ts';
 
 // Usage: `npm run seed` locally, or in the container: `node dist/seed.js`.
-// Add --reset (after a rehearsal) to delete the demo accounts' reports and submit fresh ones.
+// Add --reset (after a rehearsal) to delete the demo accounts' reports and submit fresh ones,
+// or --clear to delete them and submit nothing.
 // One password for all demo accounts: SEED_PASSWORD if set, otherwise generated and shown once.
 const logger = pino({ level: 'info' });
 const generated = !process.env.SEED_PASSWORD;
@@ -45,6 +46,7 @@ try {
     passwordHash: await hashPassword(password),
     logger,
     reset: process.argv.includes('--reset'),
+    clear: process.argv.includes('--clear'),
     reviewWaitMs: config.AI_REVIEW_TIMEOUT_MS + 15_000,
   });
   if (result.reportsDeleted) console.log(`\nDeleted ${result.reportsDeleted} demo reports.`);

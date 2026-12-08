@@ -19,7 +19,8 @@ export interface SeedResult {
 
 // Creates or refreshes the five demo accounts (always resetting their password), then submits
 // the six demo reports through the real workflow, one at a time, so n8n reviews each one.
-// Reports are only created when the demo accounts have none; `reset` deletes theirs first.
+// Reports are only created when the demo accounts have none; `reset` deletes theirs first, and
+// `clear` deletes them without submitting new ones (for a demo run on real teammates' reports).
 export async function seedDemo(deps: {
   prisma: PrismaClient;
   storage: ReceiptStorage | null;
@@ -27,13 +28,15 @@ export async function seedDemo(deps: {
   passwordHash: string;
   logger: Logger;
   reset?: boolean;
+  clear?: boolean;
   // How long to wait for each AI review before moving on.
   reviewWaitMs: number;
 }): Promise<SeedResult> {
   const { prisma, storage, workflow, passwordHash, logger } = deps;
   const ids = await upsertPeople(prisma, passwordHash);
   const accounts = Object.values(PEOPLE).map(({ name, email, roles }) => ({ name, email, roles }));
-  const reportsDeleted = deps.reset ? await deleteDemoReports(prisma, ids) : 0;
+  const reportsDeleted = deps.reset || deps.clear ? await deleteDemoReports(prisma, ids) : 0;
+  if (deps.clear) return { reportsDeleted, reports: [], accounts };
 
   const existing = await prisma.expenseReport.count({
     where: { submitterId: { in: Object.values(ids) } },
