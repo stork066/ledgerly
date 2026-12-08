@@ -1,11 +1,35 @@
 # Ledgerly
 
-An AI-assisted expense management portal. Employees submit expense reports with receipts, an n8n AI agent reviews them for policy violations and fraud signals, and managers and finance approve through a role-based workflow on Azure.
+Ledgerly is an expense management portal I designed and built for my IDSC 4590 capstone (live demo Dec 14, 2026). Employees submit expense reports with receipts, an AI review step checks each report against the expense policy and looks for fraud signals, and managers and Finance approve through a role-based workflow. It runs on Azure.
 
-Built for the IDSC 4590 capstone showcase, Dec 14 2026.
+**Live site:** https://orange-grass-0183c8110.6.azurestaticapps.net
 
-- Design, architecture diagram and cost estimate: [docs/design.md](docs/design.md)
-- Full build specification: [docs/requirements.md](docs/requirements.md)
+## Why I built it
+
+Our team already had an n8n agent that reviewed expenses, but it started from a simple form. I wanted to see what it takes to put that agent behind real enterprise software: sign-in, roles, receipts, approvals, an audit trail, and an AI that recommends while people decide. Ledgerly replaces the form as the front door and keeps n8n as the review engine.
+
+## How it works
+
+1. An employee creates a report, adds line items and uploads receipts. Azure Document Intelligence reads each receipt and fills in the merchant, date, total and tax.
+2. On submit, the API sends the report to n8n with an HMAC signature. n8n runs the policy rules as plain code, has Gemini read every receipt and compare it with the claim, and has Gemini write the explanation.
+3. n8n calls back with a risk score and flags. **The routing decision is made in the API, not by the AI**: only small, clean reports are auto-approved; everything else goes to the employee's manager, and large reports also need Finance.
+4. Managers approve, reject or return with a comment. Finance marks reports reimbursed and exports CSV. Every step lands in an append-only audit trail.
+
+Things I cared about:
+
+- **The AI can't approve anything on its own.** Receipt text and user input are treated as untrusted. Hard rules in code (first class, alcohol, receipts that don't match the claim to the cent, reused receipts, injected instructions) always send a report to a person, whatever the model says.
+- **Security.** Server-side authorization on every endpoint, only hashes of passwords, codes and session tokens in the database, private receipt storage with short-lived links, and no secrets in code (the API uses its managed identity).
+- **It can't break live.** If n8n is slow or down, the report still goes to the manager with an "AI review unavailable" banner.
+
+I red-teamed it with my class and fixed what we found; the before and after evidence is in [docs/red-team/RETEST.md](docs/red-team/RETEST.md).
+
+## Documentation
+
+- [docs/requirements.md](docs/requirements.md): the requirements and demo script I built against
+- [docs/design.md](docs/design.md): architecture diagram, key decisions and the monthly cost estimate
+- [docs/n8n-integration.md](docs/n8n-integration.md): the n8n workflow, node by node
+- [docs/runbook.md](docs/runbook.md): deploying, seeding, health checks, rollback
+- [docs/demo-script.md](docs/demo-script.md) and [docs/pre-demo-checklist.md](docs/pre-demo-checklist.md)
 
 ## Repo layout
 
@@ -16,7 +40,7 @@ packages/shared  Zod schemas and types used by both
 infra            Bicep for every Azure resource
 scripts          Deploy script
 docs             Design docs and the n8n workflow export
-.github          CI/CD workflows and the build specification
+.github          CI/CD workflows
 ```
 
 ## Local setup
@@ -83,7 +107,7 @@ SEED_PASSWORD='choose-a-12+-char-password' npm run seed   # 5 demo accounts, 6 s
 E2E_PASSWORD='the same password' npm run e2e               # the demo script in a real browser
 ```
 
-The seed creates Avery Chen (Admin, Manager), Jordan Patel (Manager), Dana Brooks and Sam Rivera (Employees) and Riley Morgan (Finance), all `@ledgerly.example`. It submits the six reports from the team's AI test log through the real workflow, so n8n reviews each one (without n8n configured they show "AI review unavailable"). Re-running only resets the password; `--reset` deletes the demo accounts' reports and submits fresh ones. Without `SEED_PASSWORD` it generates one and prints it once. Seeding production and running the test against the live site: `docs/runbook.md`.
+The seed creates Avery Chen (Admin, Manager), Jordan Patel (Manager), Dana Brooks and Sam Rivera (Employees) and Riley Morgan (Finance), all `@ledgerly.example`. It submits the six reports from our team's AI test log through the real workflow, so n8n reviews each one (without n8n configured they show "AI review unavailable"). Re-running only resets the password; `--reset` deletes the demo accounts' reports and submits fresh ones. Without `SEED_PASSWORD` it generates one and prints it once. Seeding production and running the test against the live site: `docs/runbook.md`.
 
 ## Deploying
 

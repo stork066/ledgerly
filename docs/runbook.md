@@ -1,6 +1,26 @@
 # Ledgerly runbook
 
-How to ship, seed, check, roll back and wind down the live site. Resource names are in `docs/handoff.md` section 8.
+How I ship, seed, check, roll back and wind down the live site.
+
+## Azure resources
+
+Everything is in resource group `rg-ledgerly-prod`, region **Central US** (this subscription cannot create PostgreSQL Flexible Server in East US, East US 2, West US 2 or South Central US). Confirm names with `az resource list -g rg-ledgerly-prod -o table`.
+
+| Resource              | Name                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------ |
+| Container App (API)   | `ca-ledgerly-api-prod` in environment `cae-ledgerly-prod`                                  |
+| Container App (n8n)   | `ca-ledgerly-n8n-prod`, database `n8n` on the same Postgres server                         |
+| Static Web App        | `swa-ledgerly-prod`                                                                        |
+| Container Registry    | `crledgerlykdfkz7xwoayz6`                                                                  |
+| PostgreSQL Flexible   | `psql-ledgerly-prod-kdfkz7xwoayz6` (B1ms, v17, database `ledgerly`)                        |
+| Storage               | `stledgerlyprodkdfkz7xw`, container `receipts`                                             |
+| Key Vault             | `kv-ledgerly-prod-kdfkz7`                                                                  |
+| Document Intelligence | `di-ledgerly-prod-kdfkz7xwoayz6` (F0)                                                      |
+| Email                 | `acs-ledgerly-prod-kdfkz7xwoayz6` and `email-ledgerly-prod-kdfkz7xwoayz6`                  |
+| Observability         | `appi-ledgerly-prod`, `log-ledgerly-prod` (1 GB/day cap)                                   |
+| Identities            | `id-ledgerly-api-prod` (API), `id-ledgerly-n8n-prod` (n8n), `id-ledgerly-github-prod` (CI) |
+
+Postgres only accepts connections from Azure services. A new API environment variable goes in the Container App's `env` list in `infra/main.bicep` and needs `./scripts/deploy.sh prod`; the CI Deploy workflow only swaps the image and republishes the web app.
 
 ## Ship (one time, in this order)
 
@@ -45,7 +65,8 @@ Every seed run prints a new password: update `demo-password` to match (`az keyva
 - `GET <api>/healthz`: the process is up (does not touch the database).
 - n8n: `GET <n8n>/healthz`.
 - Errors carry a reference (correlation ID). Find the request in Application Insights:
-  `AppRequests | where Properties["correlation.id"] == "<id>"` (query command in `docs/handoff.md` section 8).
+  `AppRequests | where Properties["correlation.id"] == "<id>"`. From the CLI, without extensions:
+  `az rest --method POST --resource https://api.loganalytics.io --uri "https://api.loganalytics.io/v1/workspaces/<customerId>/query" --headers 'Content-Type=application/json' --body '{"query":"AppRequests | take 5"}'`.
 
 ## When something breaks
 
