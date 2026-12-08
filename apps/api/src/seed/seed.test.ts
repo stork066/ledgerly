@@ -55,7 +55,11 @@ function fakeN8n() {
   return { workflow };
 }
 
-const seed = (workflow: ReturnType<typeof createTestWorkflow>['workflow'], reset = false) =>
+const seed = (
+  workflow: ReturnType<typeof createTestWorkflow>['workflow'],
+  reset = false,
+  clear = false,
+) =>
   seedDemo({
     prisma,
     storage: createMemoryStorage().storage,
@@ -63,6 +67,7 @@ const seed = (workflow: ReturnType<typeof createTestWorkflow>['workflow'], reset
     passwordHash: 'h',
     logger,
     reset,
+    clear,
     reviewWaitMs: 5_000,
   });
 
@@ -115,5 +120,37 @@ describe('seed', { timeout: 30_000 }, () => {
     await expect(prisma.auditEvent.deleteMany()).rejects.toThrow(/append-only/);
     const dana = await prisma.user.findUniqueOrThrow({ where: { email: PEOPLE.dana.email } });
     expect(dana.managerId).not.toBeNull();
+  });
+
+  it("--clear deletes the demo reports, submits nothing, and keeps everyone else's", async () => {
+    const { workflow } = fakeN8n();
+    await seed(workflow.workflow);
+    const other = await prisma.user.create({
+      data: {
+        email: 'teammate@ledgerly.test',
+        name: 'Teammate',
+        passwordHash: 'x',
+        roles: ['Employee'],
+      },
+    });
+    await prisma.expenseReport.create({
+      data: {
+        submitterId: other.id,
+        title: 'Real team report',
+        businessPurpose: 'x',
+        totalCents: 0,
+      },
+    });
+
+    const cleared = await seed(workflow.workflow, false, true);
+    expect(cleared.reportsDeleted).toBe(REPORTS.length);
+    expect(cleared.reports).toHaveLength(0);
+    expect((await prisma.expenseReport.findMany()).map((r) => r.title)).toEqual([
+      'Real team report',
+    ]);
+    // The demo accounts still exist and can sign in.
+    expect(await prisma.user.count({ where: { email: { endsWith: '@ledgerly.example' } } })).toBe(
+      5,
+    );
   });
 });
