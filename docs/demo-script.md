@@ -28,7 +28,7 @@ Record it on the live site using our team's own submissions (setup below). Scree
 
 | Time | Shot                                                                                                   | Caption                                                     |
 | ---- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
-| 0:00 | Title card: "Ledgerly" and "AI recommends, code enforces, people decide"                               |                                                             |
+| 0:00 | Title card: the Ledgerly logo (from the team deck) and the tagline                                     |                                                             |
 | 0:06 | Employee dashboard → **New report** → **Add expense** → upload a receipt; the fields fill in           | "Upload a receipt. Azure OCR fills in the form."            |
 | 0:20 | **Submit for approval**; "AI review in progress", then the verdict appears                             | "n8n and Gemini review it in seconds."                      |
 | 0:30 | The clean small receipt: auto-approved, risk 5                                                         | "Small, clean and low risk: approved by policy."            |
