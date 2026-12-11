@@ -5,3 +5,4 @@ package-lock.json
 apps/api/src/generated
 apps/api/prisma/migrations
 docs/n8n-workflow.json
+LICENSE.md

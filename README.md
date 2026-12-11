@@ -133,3 +133,9 @@ The deploy workflow needs three repository **variables** (Settings -> Secrets an
 
 - `GET <api-url>/healthz` (process up) and `GET <api-url>/readyz` (database reachable). Both return the running image tag.
 - Roll back the API: `az containerapp update -g rg-ledgerly-prod -n ca-ledgerly-api-prod --image <previous-image>`.
+
+## License
+
+Ledgerly is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You are welcome to read it, learn from it and use it for personal, educational or other noncommercial purposes. **Any commercial use, including selling it, hosting it as a paid service or building it into a commercial product, needs my written permission.** To ask, reach me through my GitHub profile, [stork066](https://github.com/stork066).
+
+Copyright (c) 2026 Caden Storkamp. The libraries Ledgerly depends on keep their own licenses.
