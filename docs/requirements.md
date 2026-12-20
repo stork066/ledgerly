@@ -1,6 +1,6 @@
 # Ledgerly requirements
 
-Caden Storkamp, IDSC 4590 capstone (AI workflow automation, retail sector). These are the requirements I set before building Ledgerly and the bar I held it to.
+Caden Storkamp, IDSC 4590 capstone (AI workflow automation). These are the requirements I set before building Ledgerly and the bar I held it to.
 
 ## Context
 
