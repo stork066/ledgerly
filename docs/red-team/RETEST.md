@@ -189,7 +189,7 @@ return [{ json: { output: [header, text].filter(Boolean).join('\n\n'), forced: t
 
 **n8n execution 19** (the Delta first-class input, F1) shows the whole fix in one screen.
 
-1. Open https://ca-ledgerly-n8n-prod.nicemushroom-13015b44.centralus.azurecontainerapps.io and sign in.
+1. Open the n8n editor (its URL is on the n8n Container App in the Azure portal) and sign in.
 2. Open the workflow **Ledgerly AI Expense Review**, then the **Executions** tab, then execution **19** (Dec 7, about 12:09 PM Central).
 3. The canvas shows the path in green: Rules Flagged? goes to **Force Human Review**. Click **Hard Rules** and take a screenshot of its OUTPUT, showing `hard_flagged: true` and the `hard_flags` list with "first class airfare is never reimbursable".
 4. Click **Force Human Review** and take a screenshot of its OUTPUT, showing "Human Review required by hard rules".
